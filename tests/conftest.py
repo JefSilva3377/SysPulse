@@ -35,7 +35,7 @@ DANGEROUS_API = [
     "run_tool", "relaunch_as_admin", "power_action", "power_cancel", "autostart_set", "speed_start", "profile_import", "pawnio_install", "boot_tweaks_apply_safe", "close_browsers",
     "clear_print_queue", "boot_tweak_set",
 ]
-DANGEROUS_MODULE = ["trim_working_sets", "purge_standby_list", "empty_recycle_bin"]
+DANGEROUS_MODULE = ["trim_working_sets", "purge_standby_list", "empty_recycle_bin", "clear_delivery_optimization"]
 DANGEROUS_TWEAKS = ["clear_print_queue", "close_browsers"]
 # Aba Avançado: toda escrita real passa por RealSystem.<método de escrita>; bloqueamos todos.
 # Os wrappers adv_* da Api também (só se já existirem no backend).

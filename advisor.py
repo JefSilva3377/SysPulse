@@ -664,7 +664,7 @@ class Advisor:
 
     def _cleanup_total(self, ctx):
         sc = ctx.call("cleanup_scan") or {}
-        return sum(int(_num(i.get("size")) or 0) for i in (sc.get("items") or []) if i.get("id") != "recent")
+        return sum(int(_num(i.get("size")) or 0) for i in (sc.get("items") or []) if i.get("id") != "recent" and not i.get("blocked"))
 
     def _chk_disks(self, ctx):
         drives = ctx.call("disk_drives")
@@ -711,7 +711,8 @@ class Advisor:
         if not sc or not sc.get("items"):
             return
         is_admin = bool(sc.get("is_admin"))
-        items = [i for i in sc["items"] if i.get("id") != "recent"]
+        # "blocked": navegador aberto, a limpeza pularia a categoria → não promete esse espaço
+        items = [i for i in sc["items"] if i.get("id") != "recent" and not i.get("blocked")]
         for i in items:
             i["_size"] = int(_num(i.get("size")) or 0)
         total = sum(i["_size"] for i in items)

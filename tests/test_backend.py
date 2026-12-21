@@ -8,6 +8,7 @@ contra tmp_path ou contra dublês instalados com monkeypatch (ver conftest.py).
 import json
 import os
 import stat
+import subprocess
 
 import pytest
 
@@ -641,3 +642,68 @@ class TestApiTweakWrappers:
         assert ORIGINAL_API["run_tool"](api, "format_c")["ok"] is False
         assert ORIGINAL_API["power_action"](api, "explode")["ok"] is False
         assert ORIGINAL_API["service_set_start"](api, "Spooler", "turbo")["ok"] is False
+
+
+# ============================================================================
+# Limpeza: espaço real ocupado, Otimização de Entrega e itens pulados
+# ============================================================================
+def _mk_sparse(path, logical):
+    """Arquivo esparso: tamanho lógico grande, quase nada ocupado (como os downloads do DoSvc)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"")
+    r = subprocess.run(["fsutil", "sparse", "setflag", str(path)], capture_output=True)
+    if r.returncode != 0:
+        pytest.skip("arquivo esparso indisponível")
+    with open(path, "r+b") as f:
+        f.write(b"x" * 4096)
+        f.truncate(logical)
+    return path
+
+
+class TestRealDiskUsage:
+    def test_sparse_file_counts_only_used_space(self, tmp_path):
+        _mk_sparse(tmp_path / "d" / "big.bin", 300 * 1024 * 1024)
+        size, files = backend._dir_size(str(tmp_path / "d"))
+        assert files == 1 and 0 < size < 10 * 1024 * 1024
+
+    def test_freed_uses_real_space(self, tmp_path):
+        _mk_sparse(tmp_path / "d" / "big.bin", 300 * 1024 * 1024)
+        freed, deleted, errors = backend._delete_contents(str(tmp_path / "d"))
+        assert (deleted, errors) == (1, 0) and 0 < freed < 10 * 1024 * 1024
+
+
+class TestDeliveryOptimization:
+    @pytest.fixture
+    def cache(self, api, tmp_path, monkeypatch):
+        d = tmp_path / "Cache"
+        _mk(d / "a.bin", 100)
+        _mk(d / "b.bin", 50)
+        monkeypatch.setattr(api, "_cleanup_targets", lambda: [
+            {"id": "do_cache", "label": "DO", "desc": "", "paths": [str(d)], "admin": True, "icon": "update",
+             "delivery": True}])
+        return d
+
+    def test_real_target_uses_windows_command(self, api):
+        t = {x["id"]: x for x in api._cleanup_targets()}["do_cache"]
+        assert t["delivery"] is True
+
+    def test_measures_what_windows_freed(self, api, cache, monkeypatch):
+        monkeypatch.setattr(backend, "clear_delivery_optimization", lambda: (cache / "a.bin").unlink() or True)
+        res = api.cleanup_run(["do_cache"])["results"][0]
+        assert (res["freed"], res["deleted"], res["errors"]) == (100, 1, 1)
+        assert (cache / "b.bin").exists(), "o que o Windows manteve não é apagado por fora"
+
+    def test_falls_back_to_direct_delete(self, api, cache, monkeypatch):
+        monkeypatch.setattr(backend, "clear_delivery_optimization", lambda: False)
+        res = api.cleanup_run(["do_cache"])["results"][0]
+        assert (res["freed"], res["deleted"], res["errors"]) == (150, 2, 0)
+
+
+def test_scan_marks_categories_blocked_by_open_browser(api, tmp_path, monkeypatch):
+    mk = lambda i: {"id": i, "label": i, "desc": "", "paths": [str(tmp_path)], "admin": False, "icon": "globe"}
+    monkeypatch.setattr(api, "_cleanup_targets", lambda: [mk("browsers"), mk("ff_startup"), mk("user_temp")])
+    monkeypatch.setattr(backend.Api, "_running_browsers", staticmethod(lambda: {"chrome.exe"}))
+    got = {i["id"]: i["blocked"] for i in api.cleanup_scan()["items"]}
+    assert "feche o navegador" in got["browsers"] and got["ff_startup"] is None and got["user_temp"] is None
+    monkeypatch.setattr(backend.Api, "_running_browsers", staticmethod(lambda: set()))
+    assert all(i["blocked"] is None for i in api.cleanup_scan()["items"])

@@ -727,7 +727,7 @@
         return ok(`${n} removido da inicialização.`);
       },
       cleanup_scan() {
-        return delay({ items: cleanItems.map((c) => Object.assign({}, c, { size: sizes[c.id], files: sizes[c.id] ? c.files : 0 })), is_admin: isAdmin }, 900);
+        return delay({ items: cleanItems.map((c) => Object.assign({}, c, { size: sizes[c.id], files: sizes[c.id] ? c.files : 0, blocked: c.id === 'browsers' ? 'Navegador aberto: feche o navegador para limpar.' : null })), is_admin: isAdmin }, 900);
       },
       cleanup_run(ids) {
         let total = 0;
@@ -2612,19 +2612,21 @@
     if (!host) return;
     const isAdmin = state.clean.isAdmin;
     const prevChecked = {};
-    $$('#clean-list .clean-item').forEach((el) => { const cb = $('input[type=checkbox]', el); if (cb) prevChecked[el.dataset.id] = cb.checked; });
+    $$('#clean-list .clean-item').forEach((el) => { const cb = $('input[type=checkbox]', el); if (cb && !cb.disabled) prevChecked[el.dataset.id] = cb.checked; });
     host.innerHTML = state.clean.items.map((it) => {
       const locked = it.admin && !isAdmin;
+      const blocked = !locked && !!it.blocked;   /* navegador aberto: a limpeza pularia tudo */
       const size = Number(it.size) || 0;
-      const checked = !locked && size > 0 && (prevChecked[it.id] == null ? true : prevChecked[it.id]);
+      const checked = !locked && !blocked && size > 0 && (prevChecked[it.id] == null ? true : prevChecked[it.id]);
       const paths = Array.isArray(it.paths) ? it.paths.join('\n') : '';
       return `
-      <div class="card clean-item${locked ? ' locked' : ''}${size === 0 ? ' zero' : ''}" data-id="${esc(it.id)}" title="${esc(paths)}">
-        <label class="check"><input type="checkbox"${checked ? ' checked' : ''}${locked ? ' disabled' : ''}><span></span></label>
+      <div class="card clean-item${locked ? ' locked' : ''}${blocked ? ' blocked' : ''}${size === 0 ? ' zero' : ''}" data-id="${esc(it.id)}" title="${esc(paths)}">
+        <label class="check"><input type="checkbox"${checked ? ' checked' : ''}${locked || blocked ? ' disabled' : ''}><span></span></label>
         <div class="ic ic-${cleanIcon(it.icon)}">${icon('i-' + cleanIcon(it.icon))}</div>
         <div class="body">
           <div class="label"><span class="lt">${esc(it.label)}</span>${locked ? '<span class="chip admin" title="Requer administrador">Admin</span>' : ''}</div>
           <div class="desc">${esc(it.desc || '')}</div>
+          ${blocked ? `<div class="block-note">${esc(it.blocked)} Depois, clique em Analisar.</div>` : ''}
           <div class="meta"><span class="size">${fmtBytes(size)}</span><span class="files">${plural(it.files || 0, 'arquivo', 'arquivos')}</span></div>
         </div>
       </div>`;
@@ -2673,16 +2675,23 @@
       if (!r) return;
       const rows = Array.isArray(r.results) ? r.results : [];
       if (result) {
-        result.innerHTML = rows.map((x) => `
+        result.innerHTML = rows.map((x) => (x.skipped ? `
+          <div class="result-row skipped">
+            <span class="label">${esc(x.label)}</span>
+            <span class="skip-note">Pulado: ${esc(x.note || 'não foi possível limpar agora')}</span>
+          </div>` : `
           <div class="result-row">
             <span class="label">${esc(x.label)}</span>
             <small class="deleted">${plural(x.deleted, 'arquivo', 'arquivos')}</small>
             ${x.errors ? `<span class="errors">${plural(x.errors, 'pulado', 'pulados')} (em uso)</span>` : ''}
             <span class="freed">${fmtBytes(x.freed)}</span>
-          </div>`).join('') +
+          </div>`)).join('') +
           `<div class="result-row total"><span class="label">Total liberado</span><small class="deleted">${plural(rows.reduce((a, x) => a + (Number(x.deleted) || 0), 0), 'arquivo', 'arquivos')}</small><span class="freed">${fmtBytes(r.total)}</span></div>`;
       }
-      toast(`${fmtBytes(r.total)} liberados em ${plural(rows.length, 'categoria', 'categorias')}.`, 'ok', 4500, 'Limpeza concluída');
+      const skipped = rows.filter((x) => x.skipped);
+      const done = rows.length - skipped.length;
+      toast(`${fmtBytes(r.total)} liberados em ${plural(done, 'categoria', 'categorias')}.${skipped.length ? ` Pulado: ${skipped.map((x) => x.label).join(', ')}.` : ''}`,
+        skipped.length ? 'warn' : 'ok', skipped.length ? 7000 : 4500, 'Limpeza concluída');
     } catch (e) { /* já reportado */ } finally {
       state.clean.running = false;
       setProgress(false);

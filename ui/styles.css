@@ -707,6 +707,9 @@ img, canvas { display: block; max-width: 100%; }
 .clean-item .info .label, .clean-item .info .desc, .clean-item .body .label, .clean-item .body .desc { grid-column: auto; grid-row: auto; }
 .clean-item.locked { opacity: .55; cursor: not-allowed; }
 .clean-item.locked .check, .clean-item.locked .check input { pointer-events: none; }
+.clean-item.blocked .check, .clean-item.blocked .check input { pointer-events: none; opacity: .5; }
+.clean-item .block-note { font-size: 12px; font-weight: 600; line-height: 1.4; color: var(--warn); }
+.result-row .skip-note { font-size: 12px; font-weight: 600; color: var(--warn); }
 .clean-item.locked:hover { border-color: var(--border); transform: none; }
 
 /* ícones circulares por tipo */

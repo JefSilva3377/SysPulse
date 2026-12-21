@@ -752,7 +752,8 @@
     if (r == null) { toast('ok', 'Concluído', ''); return true; }
     if (method === 'cleanup_run' && Array.isArray(r.results)) {
       const errs = r.results.reduce((s, x) => s + (x.errors || 0), 0);
-      toast('ok', 'Limpeza concluída', `${fmtBytes(r.total || 0)} liberados${errs ? ` · ${errs} ${plural(errs, 'arquivo em uso foi pulado', 'arquivos em uso foram pulados')}` : ''}.`, 5000);
+      const skipped = r.results.filter((x) => x.skipped).map((x) => x.label);
+      toast('ok', 'Limpeza concluída', `${fmtBytes(r.total || 0)} liberados${errs ? ` · ${errs} ${plural(errs, 'arquivo em uso foi pulado', 'arquivos em uso foram pulados')}` : ''}.${skipped.length ? ` Pulado (navegador aberto): ${skipped.join(', ')}.` : ''}`, skipped.length ? 7000 : 5000);
       return true;
     }
     if (method === 'free_memory' && isNum(r.freed)) {

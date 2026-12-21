@@ -210,8 +210,44 @@ def _safe_root(p, require_temp=False) -> bool:
     return True
 
 
+_FILE_ATTR_SPARSE = 0x200
+_FILE_ATTR_COMPRESSED = 0x800
+_BIG_FILE = 64 * 1024 * 1024
+
+
+def _disk_size(path: str, st) -> int:
+    """Bytes realmente ocupados no disco. Em arquivos esparsos ou compactados o tamanho lógico
+    (st_size) é maior que o ocupado: a Otimização de Entrega reserva o tamanho total de cada
+    download. A consulta extra só é feita nesses arquivos e nos grandes, para não pesar na análise."""
+    size = int(st.st_size)
+    attrs = getattr(st, "st_file_attributes", 0)
+    if not attrs & (_FILE_ATTR_SPARSE | _FILE_ATTR_COMPRESSED) and size < _BIG_FILE:
+        return size
+    try:
+        fn = ctypes.WinDLL("kernel32", use_last_error=True).GetCompressedFileSizeW
+        fn.argtypes = [wt.LPCWSTR, ctypes.POINTER(wt.DWORD)]
+        fn.restype = wt.DWORD
+        high = wt.DWORD(0)
+        ctypes.set_last_error(0)
+        low = fn(path, ctypes.byref(high))
+        if low == 0xFFFFFFFF and ctypes.get_last_error():
+            return size
+        return min(size, (high.value << 32) | low)
+    except Exception:
+        return size
+
+
+def clear_delivery_optimization() -> bool:
+    """Esvazia o cache da Otimização de Entrega pelo comando do próprio Windows, que coordena com
+    o serviço DoSvc (apagar os arquivos por fora falha nos que ele mantém abertos)."""
+    _out, rc = _run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                     "$ErrorActionPreference='Stop'; try { Delete-DeliveryOptimizationCache -Force; exit 0 } "
+                     "catch { exit 1 }"], timeout=120)
+    return rc == 0
+
+
 def _dir_size(path: str):
-    """Soma tamanho e conta arquivos recursivamente (rápido, com scandir)."""
+    """Soma o espaço ocupado e conta arquivos recursivamente (rápido, com scandir)."""
     total = 0
     files = 0
     stack = [path]
@@ -226,7 +262,7 @@ def _dir_size(path: str):
                         if e.is_dir(follow_symlinks=False):
                             stack.append(e.path)
                         else:
-                            total += e.stat(follow_symlinks=False).st_size
+                            total += _disk_size(e.path, e.stat(follow_symlinks=False))
                             files += 1
                     except (PermissionError, FileNotFoundError, OSError):
                         continue
@@ -273,7 +309,7 @@ def _delete_contents(path: str, keep_root=True):
                     continue
                 if _is_excluded(e.path):
                     continue
-                sz = e.stat(follow_symlinks=False).st_size
+                sz = _disk_size(e.path, e.stat(follow_symlinks=False))
                 # reconfere imediatamente antes de apagar (lstat + pasta-mãe real ainda dentro da raiz)
                 if _lstat_reparse(e.path) or not _inside(root_real, e.path):
                     continue
@@ -357,7 +393,7 @@ def _delete_file(fp: str, root: str = None):
             return 0, 0, 1
         if root is not None and not _inside(os.path.realpath(root), fp):
             return 0, 0, 1
-        sz = os.path.getsize(fp)
+        sz = _disk_size(fp, os.stat(fp))
         os.remove(fp)
         return sz, 1, 0
     except Exception:
@@ -1769,7 +1805,7 @@ class Api:
              "paths": [_expand(r"%SystemRoot%\SoftwareDistribution\Download")], "admin": True, "icon": "update"},
             {"id": "do_cache", "label": "Otimização de Entrega", "desc": "Cache de Delivery Optimization. Requer administrador.",
              "paths": [_expand(r"%SystemRoot%\ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows\DeliveryOptimization\Cache")],
-             "admin": True, "icon": "update"},
+             "admin": True, "icon": "update", "delivery": True},
             {"id": "wer", "label": "Relatórios de erro (WER)", "desc": "Relatórios de erros do Windows enviados/arquivados.",
              "paths": [rf"{la}\Microsoft\Windows\WER", _expand(r"%ProgramData%\Microsoft\Windows\WER")], "admin": False, "icon": "bug"},
             {"id": "dumps", "label": "Despejos de memória (dumps)", "desc": "CrashDumps, Minidump e MEMORY.DMP.",
@@ -1846,8 +1882,16 @@ class Api:
             out.extend((fp, base) for fp in _glob_files([pat]))
         return out
 
+    def _browser_blocks(self, cat, running):
+        """True se a categoria depende de um navegador que está aberto agora."""
+        if cat not in self._BROWSER_CATS:
+            return False
+        want = self._BROWSER_CATS[cat]
+        return bool(running if want is None else running & want)
+
     def cleanup_scan(self):
         res = []
+        running = self._running_browsers()
         for t in self._cleanup_targets():
             size = 0
             files = 0
@@ -1859,7 +1903,7 @@ class Api:
                 for p in self._target_paths(t):
                     if t.get("files"):
                         try:
-                            size += os.path.getsize(p)
+                            size += _disk_size(p, os.stat(p))
                             files += 1
                         except Exception:
                             pass
@@ -1870,18 +1914,31 @@ class Api:
                 extra = [fp for fp in t.get("extra_files", []) if _safe_root(fp)]
                 for fp in [g for g, _r in self._target_globs(t)] + extra:
                     try:
-                        size += os.path.getsize(fp)
+                        size += _disk_size(fp, os.stat(fp))
                         files += 1
                     except Exception:
                         pass
             res.append({"id": t["id"], "label": t["label"], "desc": t["desc"], "admin": t["admin"], "icon": t["icon"],
-                        "size": size, "files": files, "paths": list(t["paths"])[:6]})
+                        "size": size, "files": files, "paths": list(t["paths"])[:6],
+                        "blocked": self._BROWSER_NOTE if self._browser_blocks(t["id"], running) else None})
         return {"items": res, "is_admin": is_admin()}
 
     def recycle_bin_info(self):
         """[bytes, itens] da Lixeira (só leitura; usado pela UI para mostrar o tamanho antes de esvaziar)."""
         size, n = recycle_bin_info()
         return [int(size), int(n)]
+
+    def _clean_delivery(self, t):
+        """(bytes, arquivos, restantes) usando o comando do Windows; None se ele não funcionar
+        (aí o chamador apaga os arquivos diretamente)."""
+        def measure():
+            sizes = [_dir_size(p) for p in self._target_paths(t)]
+            return sum(s for s, _n in sizes), sum(n for _s, n in sizes)
+        size, files = measure()
+        if not files or not clear_delivery_optimization():
+            return None
+        left, left_files = measure()
+        return max(0, size - left), max(0, files - left_files), left_files
 
     def cleanup_run(self, ids):
         targets = {t["id"]: t for t in self._cleanup_targets()}
@@ -1896,8 +1953,7 @@ class Api:
             if i in self._BROWSER_CATS:
                 if browsers is None:
                     browsers = self._running_browsers()
-                want = self._BROWSER_CATS[i]
-                if browsers if want is None else (browsers & want):
+                if self._browser_blocks(i, browsers):
                     results.append({"id": i, "label": t["label"], "freed": 0, "deleted": 0, "errors": 0,
                                     "skipped": True, "note": self._BROWSER_NOTE})
                     continue
@@ -1914,6 +1970,8 @@ class Api:
                     freed, deleted = sz, r.get("deleted", 0)
                 else:
                     errors = 1
+            elif t.get("delivery") and (did := self._clean_delivery(t)):
+                freed, deleted, errors = did
             else:
                 for p in self._target_paths(t):
                     if t.get("files"):

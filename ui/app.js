@@ -824,6 +824,9 @@
       this.minMax = opts.minMax || 1024;
       this.unit = opts.unit || ((v) => fmtPct(v));
       this.N = opts.points || HIST_N;
+      this.ts = [];                 /* instante (performance.now) de cada amostra */
+      this.interval = 1500;         /* intervalo médio entre amostras (ms), estimado */
+      this.shownMax = this.max === 'auto' ? this.minMax : this.max;
       this.h = parseInt(canvas.getAttribute('height'), 10) || 140;
       this.w = 0;
       this.dpr = 1;
@@ -861,53 +864,27 @@
 
     push(values) {
       values.forEach((v, i) => {
-        const s = this.series[i];
-        if (!s) return;
-        s.data.push(Number(v) || 0);
-        while (s.data.length > this.N) s.data.shift();
+        const sr = this.series[i];
+        if (!sr) return;
+        sr.data.push(Number(v) || 0);
+        while (sr.data.length > this.N) sr.data.shift();
       });
       this.tick();
     }
 
-    /* nova amostra chegou: anima do estado anterior ao novo durante ~1 intervalo de atualização */
+    /* nova amostra chegou (os dados já foram adicionados em series[].data): registra o instante
+       e mantém a rolagem contínua rodando. Nunca "salta": o desenho é sempre interpolado no tempo. */
     tick() {
       const now = performance.now();
-      const n = this.series[0] ? this.series[0].data.length : 0;
       if (this._lastTick) {
         const dt = now - this._lastTick;
-        if (dt > 200 && dt < 5000) this.dur = this.dur ? this.dur * 0.7 + dt * 0.3 : dt;
+        if (dt > 250 && dt < 6000) this.interval = this.interval ? this.interval * 0.7 + dt * 0.3 : dt;
       }
       this._lastTick = now;
-      /* valor desenhado no instante do tick (inclusive no meio de uma animação) = ponto de partida */
-      this.fromMax = this.shownMax != null ? this.shownMax : this.currentMax();
-      this.fromN = this._n != null ? this._n : n;
-      this.series.forEach((s) => { s.fromLast = s.shownLast != null ? s.shownLast : s.data[s.data.length - 1]; });
-      this._n = n;
-      this.t0 = now;
+      const n = this.series[0] ? this.series[0].data.length : 0;
+      this.ts.push(now);
+      while (this.ts.length > n) this.ts.shift();     /* acompanha o corte de series[].data */
       Spark.kick();
-    }
-
-    /* progresso 0..1 da animação atual */
-    progress(now) {
-      if (this.t0 == null || REDUCED_MOTION.matches) return 1;
-      const d = Math.max(250, Math.min(this.dur || 1500, 3000));
-      return clamp((now - this.t0) / d, 0, 1);
-    }
-
-    static kick() {
-      if (Spark._raf) return;
-      const loop = (now) => {
-        Spark._raf = 0;
-        if (document.hidden) return;   /* janela escondida/minimizada: não gasta CPU */
-        let busy = false;
-        for (const c of charts) {
-          if (!c.isVisible()) continue;
-          if (c.progress(now) < 1) busy = true;
-          c.draw(now);
-        }
-        if (busy) Spark._raf = requestAnimationFrame(loop);
-      };
-      Spark._raf = requestAnimationFrame(loop);
     }
 
     currentMax() {
@@ -917,21 +894,38 @@
       return Math.max(m * 1.15, this.minMax);
     }
 
+    /* laço único e contínuo: enquanto a página do gráfico estiver visível e a janela não estiver
+       escondida, redesenha todos os gráficos visíveis a cada quadro. A linha desliza sempre, em
+       velocidade constante — não há "anima e para". Para quando nada está visível (economia). */
+    static kick() {
+      if (Spark._raf || document.hidden) return;
+      const loop = (now) => {
+        Spark._raf = 0;
+        if (document.hidden) return;
+        let any = false;
+        for (const c of charts) { if (c.isVisible()) { any = true; c.draw(now); } }
+        if (any) Spark._raf = requestAnimationFrame(loop);
+      };
+      Spark._raf = requestAnimationFrame(loop);
+    }
+
     draw(now) {
       if (!this.isVisible()) return;
       if (!this.w) { this.resize(); if (!this.w) return; }
       if (now == null) now = performance.now();
-      const e = this.progress(now);
       const ctx = this.ctx;
       const w = this.w, h = this.h;
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
       const L = 6, R = 8, T = 18, B = 6;
-      const pw = w - L - R, ph = h - T - B;
+      const pw = w - L - R, ph = h - T - B, right = L + pw;
+
+      /* escala desliza suavemente para o alvo (independente da taxa de quadros) */
       const target = this.currentMax();
-      /* escala (máximo) também desliza, sem saltos quando um pico entra ou sai */
-      const from = this.fromMax != null ? this.fromMax : target;
-      const max = from + (target - from) * easeInOut(e);
+      const dt = this._lastDraw ? now - this._lastDraw : 16;
+      this._lastDraw = now;
+      const kk = 1 - Math.pow(0.0025, Math.min(dt, 200) / 1000);   /* ~meio segundo p/ se ajustar */
+      const max = (this.shownMax || target) + (target - (this.shownMax || target)) * kk;
       this.shownMax = max;
 
       ctx.strokeStyle = 'rgba(255,255,255,0.05)';
@@ -941,66 +935,72 @@
         ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(L + pw, y); ctx.stroke();
       }
 
-      ctx.save();
-      ctx.beginPath(); ctx.rect(L - 4, 0, pw + 8, h); ctx.clip();
-      const right = L + pw;
-      for (const s of this.series) {
-        const d = s.data;
-        const n = d.length;
-        if (n < 2) { s.shownLast = d[n - 1]; continue; }
-        /* buffer cheio: tudo desliza para a esquerda um passo, em velocidade constante, enquanto
-           o novo ponto "nasce" na borda direita. Buffer enchendo: o passo encolhe suavemente. */
-        const full = n >= this.N && (this.fromN || 0) >= this.N;
-        let step, shift;
-        if (full) { step = pw / (this.N - 1); shift = (1 - e) * step; }
-        else {
-          const fromN = Math.max(2, Math.min(this.fromN || n, n));
-          const s0 = pw / Math.max(1, fromN - 1), s1 = pw / (n - 1);
-          step = s0 + (s1 - s0) * easeInOut(e); shift = 0;
-        }
-        const prevLast = s.fromLast != null ? s.fromLast : d[n - 2];
-        const last = prevLast + (d[n - 1] - prevLast) * (full ? e : easeInOut(e));
-        s.shownLast = last;
+      const ts = this.ts;
+      const n = Math.min(ts.length, this.series[0] ? this.series[0].data.length : 0);
+      if (n >= 2) {
+        const interval = clamp(this.interval || 1500, 400, 4000);
+        const windowMs = Math.min((this.N - 1) * interval, 60000);  /* janela visível ~60 s (fluxo vivo) */
+        /* desenha o presente com ~1 intervalo de atraso: sempre há uma amostra à frente para
+           interpolar a ponta, então a linha chega à borda deslizando, sem pulo. */
+        let renderTime = now - interval * 1.05;
+        if (renderTime > ts[n - 1]) renderTime = ts[n - 1];     /* atraso na coleta: não extrapola */
+        if (renderTime < ts[0]) renderTime = ts[0];
+        const xOf = (t) => right - (renderTime - t) / windowMs * pw;
         const yOf = (v) => T + ph - clamp(v / max, 0, 1) * ph;
-        const pts = [];
-        for (let i = 0; i < n - 1; i++) {
-          const x = right - (n - 2 - i) * step - step + shift;
-          if (x < L - step * 2) continue;          /* fora da área visível */
-          pts.push([x, yOf(d[i])]);
+
+        ctx.save();
+        ctx.beginPath(); ctx.rect(L - 4, 0, pw + 8, h); ctx.clip();
+        for (const s of this.series) {
+          const d = s.data;
+          const pts = [];
+          for (let i = 0; i < n; i++) {
+            const x = xOf(ts[i]);
+            if (x < L - 24) continue;        /* já saiu pela esquerda */
+            if (x > right) break;            /* amostra ainda "no futuro": fica fora da borda */
+            pts.push([x, yOf(d[i])]);
+          }
+          /* ponta: valor interpolado exatamente no instante renderTime, na borda direita */
+          let lead = d[n - 1];
+          for (let i = 1; i < n; i++) {
+            if (ts[i] >= renderTime) {
+              const span = ts[i] - ts[i - 1] || 1;
+              lead = d[i - 1] + (d[i] - d[i - 1]) * ((renderTime - ts[i - 1]) / span);
+              break;
+            }
+          }
+          if (!pts.length || right - pts[pts.length - 1][0] > 0.5) pts.push([right, yOf(lead)]);
+          else pts[pts.length - 1] = [right, yOf(lead)];
+          if (pts.length < 2) continue;
+
+          const g = ctx.createLinearGradient(0, T, 0, T + ph);
+          g.addColorStop(0, rgba(s.color, 0.32));
+          g.addColorStop(1, rgba(s.color, 0));
+          ctx.beginPath();
+          ctx.moveTo(pts[0][0], T + ph);
+          ctx.lineTo(pts[0][0], pts[0][1]);
+          smoothPath(ctx, pts);
+          ctx.lineTo(pts[pts.length - 1][0], T + ph);
+          ctx.closePath();
+          ctx.fillStyle = g;
+          ctx.fill();
+
+          ctx.beginPath();
+          ctx.moveTo(pts[0][0], pts[0][1]);
+          smoothPath(ctx, pts);
+          ctx.strokeStyle = s.color;
+          ctx.lineWidth = 2;
+          ctx.lineJoin = 'round';
+          ctx.lineCap = 'round';
+          ctx.stroke();
+
+          const [lx, ly] = pts[pts.length - 1];
+          ctx.fillStyle = rgba(s.color, 0.25);
+          ctx.beginPath(); ctx.arc(lx, ly, 6, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = s.color;
+          ctx.beginPath(); ctx.arc(lx, ly, 3, 0, Math.PI * 2); ctx.fill();
         }
-        pts.push([right, yOf(last)]);
-        /* início da animação: penúltimo ponto colado na borda → descarta para não gerar bico */
-        if (pts.length > 2 && right - pts[pts.length - 2][0] < 1) pts.splice(pts.length - 2, 1);
-        if (pts.length < 2) continue;
-
-        const g = ctx.createLinearGradient(0, T, 0, T + ph);
-        g.addColorStop(0, rgba(s.color, 0.32));
-        g.addColorStop(1, rgba(s.color, 0));
-        ctx.beginPath();
-        ctx.moveTo(pts[0][0], T + ph);
-        ctx.lineTo(pts[0][0], pts[0][1]);
-        smoothPath(ctx, pts);
-        ctx.lineTo(pts[pts.length - 1][0], T + ph);
-        ctx.closePath();
-        ctx.fillStyle = g;
-        ctx.fill();
-
-        ctx.beginPath();
-        ctx.moveTo(pts[0][0], pts[0][1]);
-        smoothPath(ctx, pts);
-        ctx.strokeStyle = s.color;
-        ctx.lineWidth = 2;
-        ctx.lineJoin = 'round';
-        ctx.lineCap = 'round';
-        ctx.stroke();
-
-        const [lx, ly] = pts[pts.length - 1];
-        ctx.fillStyle = rgba(s.color, 0.25);
-        ctx.beginPath(); ctx.arc(lx, ly, 6, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = s.color;
-        ctx.beginPath(); ctx.arc(lx, ly, 3, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
       }
-      ctx.restore();
 
       ctx.fillStyle = '#8a97ad';
       ctx.font = '11px "Segoe UI Variable", "Segoe UI", system-ui, sans-serif';
@@ -1037,6 +1037,7 @@
   }
 
   function redrawCharts() {
+    Spark.kick();
     /* só os gráficos da página visível: os ocultos são redesenhados ao entrar na página */
     charts.forEach((c) => { if (c.isVisible()) { c.resize(); c.draw(); } });
   }

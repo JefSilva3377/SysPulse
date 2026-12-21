@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- CSP estrita: só scripts dos próprios arquivos (sem inline/eval). A ponte do pywebview é injetada
+       via ExecuteScript do WebView2, que não passa pela CSP (testado com pywebview 6.2.1). -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'">
+  <title>SysPulse</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="extras.css">
+  <link rel="stylesheet" href="advisor.css">
+  <link rel="stylesheet" href="advanced.css">
+</head>
+<body>
+
+  <!-- Definições SVG globais: gradiente dos gauges + sprite de ícones reutilizáveis (use <use href="#i-xxx">) -->
+  <svg class="svg-defs" width="0" height="0" aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id="grad" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#22d3ee"/>
+        <stop offset="100%" stop-color="#a78bfa"/>
+      </linearGradient>
+      <linearGradient id="grad-h" x1="0%" y1="0%" x2="100%" y2="0%">
+        <stop offset="0%" stop-color="#22d3ee"/>
+        <stop offset="100%" stop-color="#a78bfa"/>
+      </linearGradient>
+    </defs>
+    <symbol id="i-temp" viewBox="0 0 24 24"><path d="M14 14.8V4a2 2 0 0 0-4 0v10.8a4 4 0 1 0 4 0z"/><path d="M12 10v6"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="M21 16l-5-5-9 9"/></symbol>
+    <symbol id="i-update" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/><path d="M12 8v4l2.5 2.5"/></symbol>
+    <symbol id="i-bug" viewBox="0 0 24 24"><path d="M9 7.5V7a3 3 0 0 1 6 0v.5"/><path d="M12 20a6 6 0 0 0 6-6v-2a6 6 0 0 0-12 0v2a6 6 0 0 0 6 6z"/><path d="M12 20v-8M6 12H3M21 12h-3M6.5 17L4 19M17.5 17l2.5 2M7 8.5L4.5 6.5M17 8.5l2.5-2"/></symbol>
+    <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></symbol>
+    <symbol id="i-gpu" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="9" cy="12" r="3"/><path d="M15 10h4M15 14h4M6 18v2M10 18v2M14 18v2"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/><path d="M10 11v6M14 11v6"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M3 21v-5h5M21 3v5h-5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></symbol>
+    <symbol id="i-warn" viewBox="0 0 24 24"><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+  </svg>
+
+  <!-- ===================== TITLEBAR ===================== -->
+  <header id="titlebar" class="pywebview-drag-region">
+    <div class="tb-left">
+      <span class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="url(#grad-h)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h4l3-7 4 14 3-7h6"/></svg>
+      </span>
+      <span class="tb-title">SysPulse</span>
+      <span class="tb-sub">Monitor &amp; otimizador</span>
+    </div>
+    <div class="tb-right">
+      <span id="admin-badge" class="badge" title="Nível de privilégio"></span>
+      <span id="clock" class="clock">--:--:--</span>
+      <div class="tb-controls">
+        <button id="btn-min" class="tb-btn" title="Minimizar" aria-label="Minimizar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 12h14"/></svg>
+        </button>
+        <button id="btn-max" class="tb-btn" title="Maximizar / Restaurar" aria-label="Maximizar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="5.5" y="5.5" width="13" height="13" rx="1.5"/></svg>
+        </button>
+        <button id="btn-close" class="tb-btn close" title="Fechar (continua rodando perto do relógio)" aria-label="Fechar para a bandeja">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ===================== APP ===================== -->
+  <div id="app">
+
+    <!-- ---------- SIDEBAR ---------- -->
+    <aside id="sidebar">
+      <div class="brand">
+        <span class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="url(#grad-h)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h4l3-7 4 14 3-7h6"/></svg>
+        </span>
+        <div class="brand-text">
+          <span class="brand-name">SysPulse</span>
+          <span class="brand-ver">v1.0 · Windows</span>
+        </div>
+      </div>
+
+      <nav id="nav" aria-label="Navegação principal">
+        <button class="nav-item active" data-page="dashboard" title="Visão geral (1)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          <span class="label">Visão geral</span>
+        </button>
+        <button class="nav-item" data-page="processes" title="Processos (2)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg>
+          <span class="label">Processos</span>
+        </button>
+        <button class="nav-item" data-page="performance" title="Desempenho (3)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
+          <span class="label">Desempenho</span>
+        </button>
+        <button class="nav-item" data-page="network" title="Rede (4)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+          <span class="label">Rede</span>
+        </button>
+        <button class="nav-item" data-page="services" title="Serviços (5)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+          <span class="label">Serviços</span>
+        </button>
+        <button class="nav-item" data-page="startup" title="Inicialização (6)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 16.5c-1.5 1.3-2 5-2 5s3.7-.5 5-2c.7-.8.7-2.1 0-2.8-.8-.7-2.1-.7-3 .3z"/><path d="M12 15l-3-3a22 22 0 0 1 2-3.9A12.9 12.9 0 0 1 22 2c0 2.7-.8 7.5-6 11a22 22 0 0 1-4 2z"/><path d="M9 12H4s.5-3 2-4 5-.5 5-.5"/><path d="M12 15v5s3-.5 4-2 .5-5 .5-5"/></svg>
+          <span class="label">Inicialização</span>
+        </button>
+        <button class="nav-item" data-page="cleanup" title="Limpeza (7)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 17l.8 2.2L22 20l-2.2.8L19 23l-.8-2.2L16 20l2.2-.8z"/><path d="M4 16l.6 1.4L6 18l-1.4.6L4 20l-.6-1.4L2 18l1.4-.6z"/></svg>
+          <span class="label">Limpeza</span>
+        </button>
+        <button class="nav-item" data-page="optimize" title="Otimizar (8)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg>
+          <span class="label">Otimizar</span>
+        </button>
+        <button class="nav-item" data-page="system" title="Sistema (9)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+          <span class="label">Sistema</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div class="foot-title">Resumo ao vivo</div>
+        <div id="side-cpu" class="mini-stat"><span class="k">CPU</span><span class="v">0%</span><div class="bar"><i></i></div></div>
+        <div id="side-mem" class="mini-stat"><span class="k">RAM</span><span class="v">0%</span><div class="bar"><i></i></div></div>
+        <div id="side-gpu" class="mini-stat"><span class="k">GPU</span><span class="v">0%</span><div class="bar"><i></i></div></div>
+      </div>
+    </aside>
+
+    <!-- ---------- MAIN ---------- -->
+    <main id="main">
+
+      <!-- ============ DASHBOARD ============ -->
+      <section class="page active" data-page="dashboard" id="page-dashboard">
+        <header class="page-head">
+          <div>
+            <h1>Visão geral</h1>
+            <p class="sub">Panorama em tempo real do uso de hardware</p>
+          </div>
+          <div class="head-actions">
+            <span class="chip live"><i class="dot"></i>Ao vivo · 1,5 s</span>
+          </div>
+        </header>
+
+        <div class="grid gauges">
+          <div class="card gauge-card" id="gauge-cpu">
+            <div class="gauge">
+              <svg viewBox="0 0 120 120"><circle class="track" cx="60" cy="60" r="52"/><circle class="val" cx="60" cy="60" r="52"/></svg>
+              <div class="gauge-center"><span class="pct">0%</span><span class="lbl">CPU</span></div>
+            </div>
+            <div class="gauge-info"><div class="t">Processador</div><div class="d">—</div></div>
+          </div>
+          <div class="card gauge-card" id="gauge-mem">
+            <div class="gauge">
+              <svg viewBox="0 0 120 120"><circle class="track" cx="60" cy="60" r="52"/><circle class="val" cx="60" cy="60" r="52"/></svg>
+              <div class="gauge-center"><span class="pct">0%</span><span class="lbl">RAM</span></div>
+            </div>
+            <div class="gauge-info"><div class="t">Memória</div><div class="d">—</div></div>
+          </div>
+          <div class="card gauge-card" id="gauge-gpu">
+            <div class="gauge">
+              <svg viewBox="0 0 120 120"><circle class="track" cx="60" cy="60" r="52"/><circle class="val" cx="60" cy="60" r="52"/></svg>
+              <div class="gauge-center"><span class="pct">0%</span><span class="lbl">GPU</span></div>
+            </div>
+            <div class="gauge-info"><div class="t">Placa de vídeo</div><div class="d">—</div></div>
+          </div>
+          <div class="card gauge-card" id="gauge-disk">
+            <div class="gauge">
+              <svg viewBox="0 0 120 120"><circle class="track" cx="60" cy="60" r="52"/><circle class="val" cx="60" cy="60" r="52"/></svg>
+              <div class="gauge-center"><span class="pct">0%</span><span class="lbl">DISCO</span></div>
+            </div>
+            <div class="gauge-info"><div class="t">Armazenamento</div><div class="d">—</div></div>
+          </div>
+        </div>
+
+        <div class="grid charts">
+          <div class="card chart-card">
+            <div class="card-title"><span>CPU</span><span class="card-value" id="cv-cpu">0%</span></div>
+            <canvas id="ch-cpu" height="140"></canvas>
+          </div>
+          <div class="card chart-card">
+            <div class="card-title"><span>Memória</span><span class="card-value" id="cv-mem">0%</span></div>
+            <canvas id="ch-mem" height="140"></canvas>
+          </div>
+          <div class="card chart-card">
+            <div class="card-title"><span>GPU</span><span class="card-value" id="cv-gpu">0%</span></div>
+            <canvas id="ch-gpu" height="140"></canvas>
+          </div>
+          <div class="card chart-card">
+            <div class="card-title"><span>Rede <small class="legend"><i class="sw cyan"></i>Download <i class="sw violet"></i>Upload</small></span><span class="card-value" id="cv-net">0 B/s</span></div>
+            <canvas id="ch-net" height="140"></canvas>
+          </div>
+          <div class="card chart-card">
+            <div class="card-title"><span>Disco <small class="legend"><i class="sw cyan"></i>Leitura <i class="sw violet"></i>Gravação</small></span><span class="card-value" id="cv-disk">0 B/s</span></div>
+            <canvas id="ch-disk" height="140"></canvas>
+          </div>
+        </div>
+
+        <div class="grid dash-lower">
+          <div class="card" id="card-cores">
+            <div class="card-title"><span>Núcleos</span><span class="card-hint">uso por núcleo lógico</span></div>
+            <div id="cores" class="cores"></div>
+          </div>
+
+          <div class="card" id="card-top">
+            <div class="card-title"><span>Maiores consumidores</span><span class="card-hint">top 5</span></div>
+            <div class="top-cols">
+              <div>
+                <h4 class="sub-h">CPU</h4>
+                <div id="top-cpu" class="top-list"><div class="empty sm">Coletando…</div></div>
+              </div>
+              <div>
+                <h4 class="sub-h">Memória</h4>
+                <div id="top-mem" class="top-list"><div class="empty sm">Coletando…</div></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card" id="card-quick">
+            <div class="card-title"><span>Ações rápidas</span></div>
+            <div class="quick-grid">
+              <button class="btn quick" data-quick="free-mem" title="Liberar memória RAM">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="8" width="20" height="9" rx="2"/><path d="M6 8V6M10 8V6M14 8V6M18 8V6M6 17v2M10 17v2M14 17v2M18 17v2M6 12h2M11 12h2M16 12h2"/></svg>
+                <span>Liberar RAM</span>
+              </button>
+              <button class="btn quick" data-quick="cleanup" title="Ir para limpeza">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 17l.8 2.2L22 20l-2.2.8L19 23l-.8-2.2L16 20l2.2-.8z"/></svg>
+                <span>Limpeza</span>
+              </button>
+              <button class="btn quick" data-quick="flushdns" title="Limpar cache DNS">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M3 21v-5h5M21 3v5h-5"/></svg>
+                <span>Limpar DNS</span>
+              </button>
+              <button class="btn quick" data-quick="recycle" title="Esvaziar lixeira">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/><path d="M10 11v6M14 11v6"/></svg>
+                <span>Lixeira</span>
+              </button>
+              <button class="btn quick" data-quick="explorer" title="Reiniciar Explorer">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 14.5a3 3 0 0 0 5.6 1M15 11.5a3 3 0 0 0-5.6-1"/></svg>
+                <span>Explorer</span>
+              </button>
+              <button class="btn quick" data-quick="taskmgr" title="Gerenciador de Tarefas">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10"/></svg>
+                <span>Ger. de Tarefas</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="card" id="card-stats">
+            <div class="card-title"><span>Sistema</span></div>
+            <div class="kv">
+              <div class="kv-row"><span>Processos</span><b id="st-procs">0</b></div>
+              <div class="kv-row"><span>Threads</span><b id="st-threads">0</b></div>
+              <div class="kv-row"><span>Identificadores</span><b id="st-handles">0</b></div>
+              <div class="kv-row"><span>Tempo ligado</span><b id="st-uptime">—</b></div>
+              <div class="kv-row"><span>Frequência CPU</span><b id="st-freq">—</b></div>
+              <div class="kv-row"><span>Arquivo de paginação</span><b id="st-swap">—</b></div>
+              <div class="kv-row"><span>Trocas de contexto</span><b id="st-ctx">—</b></div>
+            </div>
+            <h4 class="sub-h">Unidades</h4>
+            <div id="st-disks"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ PROCESSES ============ -->
+      <section class="page" data-page="processes" id="page-processes">
+        <header class="page-head">
+          <div>
+            <h1>Processos</h1>
+            <p class="sub">Tudo o que está em execução · clique para ver detalhes, botão direito para ações</p>
+          </div>
+          <div class="head-actions">
+            <div class="input-wrap">
+              <svg class="input-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+              <input id="proc-search" class="input" type="search" placeholder="Buscar processo…" title="Buscar por nome, PID, usuário, descrição ou pasta" autocomplete="off" spellcheck="false">
+            </div>
+            <select id="proc-filter" class="select" title="Filtro">
+              <option value="all">Todos</option>
+              <option value="user">Meus processos</option>
+              <option value="system">Contas de sistema</option>
+              <option value="windows">Componentes do Windows</option>
+              <option value="microsoft">Microsoft</option>
+              <option value="thirdparty">Terceiros assinados</option>
+              <option value="unsigned">Sem assinatura / inválida</option>
+            </select>
+            <button id="proc-refresh" class="btn ghost icon-btn" title="Atualizar (F5)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M3 21v-5h5M21 3v5h-5"/></svg>
+            </button>
+            <button id="proc-pause" class="btn ghost" title="Pausar atualização automática">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 5v14M16 5v14"/></svg>
+              <span>Pausar atualização</span>
+            </button>
+          </div>
+        </header>
+
+        <div class="proc-layout">
+          <div class="card table-card">
+            <div class="table-wrap">
+              <table id="proc-table" class="tbl">
+                <thead>
+                  <tr>
+                    <th class="sortable" data-sort="name">Nome</th>
+                    <th class="sortable origin-cell" data-sort="origin" title="Origem / assinatura digital do executável">Origem</th>
+                    <th class="sortable num" data-sort="pid">PID</th>
+                    <th class="sortable num desc" data-sort="cpu">CPU</th>
+                    <th class="sortable num" data-sort="mem">Memória</th>
+                    <th class="sortable num col-thr" data-sort="threads">Threads</th>
+                    <th class="sortable user-cell" data-sort="user">Usuário</th>
+                    <th class="sortable dir" data-sort="dir" title="Pasta do executável · Ctrl+clique para abrir">Local</th>
+                    <th class="sortable st-cell" data-sort="status">Estado</th>
+                  </tr>
+                </thead>
+                <tbody id="proc-body"></tbody>
+              </table>
+            </div>
+            <div id="proc-count" class="table-foot">Carregando processos…</div>
+          </div>
+
+          <aside id="proc-details" class="card details">
+            <div id="proc-details-body">
+              <div class="empty">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg>
+                <p>Selecione um processo</p>
+                <small>Os detalhes, conexões e arquivos abertos aparecem aqui.</small>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ============ PERFORMANCE ============ -->
+      <section class="page" data-page="performance" id="page-performance">
+        <header class="page-head">
+          <div>
+            <h1>Desempenho</h1>
+            <p class="sub">Histórico detalhado dos últimos minutos</p>
+          </div>
+          <div class="head-actions">
+            <span class="chip live"><i class="dot"></i>90 amostras</span>
+          </div>
+        </header>
+
+        <div class="grid perf">
+          <div class="card chart-card lg">
+            <div class="card-title"><span>Processador</span><span class="card-value" id="pfv-cpu">0%</span></div>
+            <canvas id="pf-cpu" height="220"></canvas>
+          </div>
+          <div class="card chart-card lg">
+            <div class="card-title"><span>Memória</span><span class="card-value" id="pfv-mem">0%</span></div>
+            <canvas id="pf-mem" height="220"></canvas>
+          </div>
+          <div class="card chart-card lg">
+            <div class="card-title"><span>GPU</span><span class="card-value" id="pfv-gpu">0%</span></div>
+            <canvas id="pf-gpu" height="220"></canvas>
+          </div>
+          <div class="card chart-card lg">
+            <div class="card-title"><span>Disco <small class="legend"><i class="sw cyan"></i>Leitura <i class="sw violet"></i>Gravação</small></span><span class="card-value" id="pfv-disk">0 B/s</span></div>
+            <canvas id="pf-disk" height="220"></canvas>
+          </div>
+          <div class="card chart-card lg">
+            <div class="card-title"><span>Rede <small class="legend"><i class="sw cyan"></i>Download <i class="sw violet"></i>Upload</small></span><span class="card-value" id="pfv-net">0 B/s</span></div>
+            <canvas id="pf-net" height="220"></canvas>
+          </div>
+        </div>
+
+        <div class="grid perf-lower">
+          <div class="card" id="card-pf-cores">
+            <div class="card-title"><span>Núcleos lógicos</span></div>
+            <div id="pf-cores" class="cores lg"></div>
+          </div>
+          <div class="card">
+            <div class="card-title"><span>Memória</span></div>
+            <div id="pf-mem-details" class="kv">
+              <div class="kv-row"><span>Em uso</span><b>—</b></div>
+              <div class="kv-row"><span>Disponível</span><b>—</b></div>
+              <div class="kv-row"><span>Arquivo de paginação</span><b>—</b></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-title"><span>GPU</span></div>
+            <div id="pf-gpu-details" class="kv">
+              <div class="kv-row"><span>Temperatura</span><b>—</b></div>
+              <div class="kv-row"><span>VRAM</span><b>—</b></div>
+              <div class="kv-row"><span>Potência</span><b>—</b></div>
+              <div class="kv-row"><span>Ventoinha</span><b>—</b></div>
+              <div class="kv-row"><span>Frequências (GPU / memória)</span><b>—</b></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ NETWORK ============ -->
+      <section class="page" data-page="network" id="page-network">
+        <header class="page-head">
+          <div>
+            <h1>Rede</h1>
+            <p class="sub">Interfaces, tráfego e conexões ativas por processo</p>
+          </div>
+          <div class="head-actions">
+            <div class="input-wrap">
+              <svg class="input-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+              <input id="net-search" class="input" type="search" placeholder="Buscar conexão…" title="Buscar por processo, porta, endereço ou estado" autocomplete="off" spellcheck="false">
+            </div>
+            <button id="net-flush" class="btn" title="Limpar cache de DNS">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M3 21v-5h5M21 3v5h-5"/></svg>
+              <span>Limpar DNS</span>
+            </button>
+            <button id="net-refresh" class="btn ghost icon-btn" title="Atualizar (F5)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M3 21v-5h5M21 3v5h-5"/></svg>
+            </button>
+          </div>
+        </header>
+
+        <div id="net-ifaces" class="grid ifaces">
+          <div class="card iface skeleton-card"><div class="skeleton w60"></div><div class="skeleton w40"></div><div class="skeleton w80"></div></div>
+          <div class="card iface skeleton-card"><div class="skeleton w60"></div><div class="skeleton w40"></div><div class="skeleton w80"></div></div>
+        </div>
+
+        <div class="card table-card">
+          <div class="table-wrap">
+            <table id="net-table" class="tbl">
+              <thead>
+                <tr>
+                  <th>Processo</th>
+                  <th class="num">PID</th>
+                  <th>Protocolo</th>
+                  <th>Local</th>
+                  <th>Remoto</th>
+                  <th>Estado</th>
+                </tr>
+              </thead>
+              <tbody id="net-body"></tbody>
+            </table>
+          </div>
+          <div id="net-count" class="table-foot">Carregando conexões…</div>
+        </div>
+      </section>
+
+      <!-- ============ SERVICES ============ -->
+      <section class="page" data-page="services" id="page-services">
+        <header class="page-head">
+          <div>
+            <h1>Serviços</h1>
+            <p class="sub">Serviços do Windows · iniciar, parar e alterar o modo de inicialização</p>
+          </div>
+          <div class="head-actions">
+            <div class="input-wrap">
+              <svg class="input-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+              <input id="svc-search" class="input" type="search" placeholder="Buscar serviço…" autocomplete="off" spellcheck="false">
+            </div>
+            <select id="svc-filter" class="select" title="Filtro">
+              <option value="all">Todos</option>
+              <option value="running">Em execução</option>
+              <option value="stopped">Parados</option>
+              <option value="automatic">Automático</option>
+              <option value="manual">Manual</option>
+              <option value="disabled">Desativados</option>
+            </select>
+            <button id="svc-refresh" class="btn ghost icon-btn" title="Atualizar (F5)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M3 21v-5h5M21 3v5h-5"/></svg>
+            </button>
+          </div>
+        </header>
+
+        <div class="card table-card">
+          <div class="table-wrap">
+            <table id="svc-table" class="tbl">
+              <thead>
+                <tr>
+                  <th>Nome de exibição</th>
+                  <th>Nome</th>
+                  <th>Estado</th>
+                  <th>Inicialização</th>
+                  <th class="num">PID</th>
+                  <th>Ações</th>
+                </tr>
+              </thead>
+              <tbody id="svc-body"></tbody>
+            </table>
+          </div>
+          <div id="svc-count" class="table-foot">Carregando serviços…</div>
+        </div>
+      </section>
+
+      <!-- ============ STARTUP ============ -->
+      <section class="page" data-page="startup" id="page-startup">
+        <header class="page-head">
+          <div>
+            <h1>Inicialização</h1>
+            <p class="sub" id="startup-summary">Programas que iniciam com o Windows</p>
+          </div>
+          <div class="head-actions">
+            <button id="startup-refresh" class="btn ghost icon-btn" title="Atualizar (F5)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M3 21v-5h5M21 3v5h-5"/></svg>
+            </button>
+          </div>
+        </header>
+
+        <div id="startup-list" class="startup-list">
+          <div class="empty">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 16.5c-1.5 1.3-2 5-2 5s3.7-.5 5-2c.7-.8.7-2.1 0-2.8-.8-.7-2.1-.7-3 .3z"/><path d="M12 15l-3-3a22 22 0 0 1 2-3.9A12.9 12.9 0 0 1 22 2c0 2.7-.8 7.5-6 11a22 22 0 0 1-4 2z"/></svg>
+            <p>Carregando itens de inicialização…</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ CLEANUP ============ -->
+      <section class="page" data-page="cleanup" id="page-cleanup">
+        <header class="page-head">
+          <div>
+            <h1>Limpeza</h1>
+            <p class="sub">Arquivos temporários, cache, Prefetch, Recentes e muito mais</p>
+          </div>
+          <div class="head-actions">
+            <button id="clean-close-browsers" class="btn ghost" title="Fecha Chrome, Edge, Firefox, Opera e Brave para liberar os caches">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/><path d="M15.5 15.5l5 5M20.5 15.5l-5 5"/></svg>
+              <span>Fechar navegadores</span>
+            </button>
+            <button id="clean-select-all" class="btn ghost">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+              <span>Selecionar tudo</span>
+            </button>
+            <button id="clean-scan" class="btn primary">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+              <span>Analisar</span>
+            </button>
+            <button id="clean-run" class="btn danger" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/><path d="M10 11v6M14 11v6"/></svg>
+              <span>Limpar selecionados</span>
+            </button>
+          </div>
+        </header>
+
+        <div class="card hero-card">
+          <div class="hero">
+            <div>
+              <div id="clean-total" class="hero-number">0 B</div>
+              <p class="sub">selecionados para limpeza</p>
+            </div>
+            <div class="hero-side">
+              <div class="kv compact">
+                <div class="kv-row"><span>Itens analisados</span><b id="clean-items">—</b></div>
+                <div class="kv-row"><span>Arquivos</span><b id="clean-files">—</b></div>
+              </div>
+            </div>
+          </div>
+          <div id="clean-progress" class="progress hidden"><i></i></div>
+        </div>
+
+        <div id="clean-list" class="grid clean-grid">
+          <div class="empty span-all">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 17l.8 2.2L22 20l-2.2.8L19 23l-.8-2.2L16 20l2.2-.8z"/></svg>
+            <p>Clique em <b>Analisar</b> para calcular quanto espaço pode ser liberado</p>
+            <small>%TEMP%, Windows\Temp, Prefetch, Recentes, cache de miniaturas, Windows Update, dumps, logs, cache de navegadores, shaders de GPU, Lixeira…</small>
+          </div>
+        </div>
+
+        <div id="clean-result" class="result-list"></div>
+      </section>
+
+      <!-- ============ OPTIMIZE ============ -->
+      <section class="page" data-page="optimize" id="page-optimize">
+        <header class="page-head">
+          <div>
+            <h1>Otimizar</h1>
+            <p class="sub">Libere memória, ajuste o sistema e acesse as ferramentas do Windows</p>
+          </div>
+        </header>
+
+        <div class="grid opt-grid">
+
+          <div class="card opt-card" id="opt-mem">
+            <div class="card-title"><span>Liberar memória RAM</span></div>
+            <div class="opt-mem-layout">
+              <div class="gauge" id="opt-mem-gauge">
+                <svg viewBox="0 0 120 120"><circle class="track" cx="60" cy="60" r="52"/><circle class="val" cx="60" cy="60" r="52"/></svg>
+                <div class="gauge-center"><span class="pct">0%</span><span class="lbl">RAM</span></div>
+              </div>
+              <div class="opt-mem-body">
+                <p id="opt-mem-text" class="sub">Calculando uso de memória…</p>
+                <div class="check-line">
+                  <label class="check"><input type="checkbox" id="opt-standby"></label>
+                  <label for="opt-standby" class="check-text">Limpar memória em espera (standby) <span class="chip admin" title="Requer administrador">Admin</span></label>
+                </div>
+                <button id="opt-free" class="btn primary">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg>
+                  <span>Liberar agora</span>
+                </button>
+                <div id="opt-mem-result" class="opt-result"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card opt-card" id="opt-actions">
+            <div class="card-title"><span>Ações do sistema</span></div>
+            <div class="opt-list">
+              <button class="btn wide" data-opt="flushdns">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M3 21v-5h5M21 3v5h-5"/></svg>
+                <span class="wide-text"><b>Limpar cache DNS</b><small>ipconfig /flushdns · corrige falhas ao abrir sites (resolução de nomes)</small></span>
+              </button>
+              <button class="btn wide" data-opt="recycle">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/><path d="M10 11v6M14 11v6"/></svg>
+                <span class="wide-text"><b>Esvaziar Lixeira</b><small>remove permanentemente os itens da Lixeira</small></span>
+              </button>
+              <button class="btn wide" data-opt="clipboard">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 14l2 2 4-4"/></svg>
+                <span class="wide-text"><b>Limpar área de transferência</b><small>apaga o conteúdo copiado atualmente</small></span>
+              </button>
+              <button class="btn wide" data-opt="explorer">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 14.5a3 3 0 0 0 5.6 1M15 11.5a3 3 0 0 0-5.6-1"/></svg>
+                <span class="wide-text"><b>Reiniciar Explorer</b><small>corrige barra de tarefas e área de trabalho travadas</small></span>
+              </button>
+              <button class="btn wide" data-opt="standby">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l10 5-10 5L2 7z"/><path d="M2 12l10 5 10-5M2 17l10 5 10-5"/></svg>
+                <span class="wide-text"><b>Limpar memória em espera (standby)</b><small>descarta o cache de arquivos; os programas podem ficar mais lentos logo depois · requer administrador</small></span>
+              </button>
+            </div>
+          </div>
+
+          <div class="card opt-card" id="opt-power">
+            <div class="card-title"><span>Energia</span><span class="card-hint">reiniciar e desligar pedem confirmação</span></div>
+            <div class="power-grid">
+              <button class="btn power" data-power="lock">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                <span>Bloquear</span>
+              </button>
+              <button class="btn power" data-power="sleep">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+                <span>Suspender</span>
+              </button>
+              <button class="btn power warn" data-power="restart">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>
+                <span>Reiniciar</span>
+              </button>
+              <button class="btn power danger" data-power="shutdown">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/></svg>
+                <span>Desligar</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="card opt-card" id="opt-tools">
+            <div class="card-title"><span>Ferramentas do Windows</span><span class="card-hint">abre a ferramenta nativa</span></div>
+            <div class="tools-grid">
+              <button class="tool" data-tool="taskmgr">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10"/></svg>
+                <span>Gerenciador de Tarefas</span>
+              </button>
+              <button class="tool" data-tool="resmon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18a9 9 0 1 1 16 0"/><path d="M12 14l4-4"/><circle cx="12" cy="14" r="1"/></svg>
+                <span>Monitor de Recursos</span>
+              </button>
+              <button class="tool" data-tool="msconfig">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>
+                <span>Configuração do Sistema</span>
+              </button>
+              <button class="tool" data-tool="cleanmgr">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12H2M5.5 5h13l3.5 7v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5z"/><path d="M6 16h.01M10 16h.01"/></svg>
+                <span>Limpeza de Disco</span>
+              </button>
+              <button class="tool" data-tool="services">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>
+                <span>Serviços</span>
+              </button>
+              <button class="tool" data-tool="devmgmt">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5M8 17h8a2 2 0 0 0 2-2V9H6v6a2 2 0 0 0 2 2z"/><path d="M9 9V3M15 9V3"/></svg>
+                <span>Gerenciador de Dispositivos</span>
+              </button>
+              <button class="tool" data-tool="diskmgmt">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>
+                <span>Gerenciamento de Disco</span>
+              </button>
+              <button class="tool" data-tool="dfrgui">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="5" height="5" rx="1"/><rect x="10" y="3" width="5" height="5" rx="1"/><rect x="17" y="3" width="4" height="5" rx="1"/><rect x="3" y="10" width="5" height="5" rx="1"/><rect x="10" y="10" width="5" height="5" rx="1"/><rect x="3" y="17" width="5" height="4" rx="1"/><path d="M17 12.5h4M19 10.5l2 2-2 2"/></svg>
+                <span>Desfragmentar</span>
+              </button>
+              <button class="tool" data-tool="powercfg">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 11v2"/><path d="M11 9l-2 3h4l-2 3"/></svg>
+                <span>Opções de Energia</span>
+              </button>
+              <button class="tool" data-tool="appwiz">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg>
+                <span>Programas e Recursos</span>
+              </button>
+              <button class="tool" data-tool="eventvwr">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg>
+                <span>Visualizador de Eventos</span>
+              </button>
+              <button class="tool" data-tool="perfmon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+                <span>Monitor de Desempenho</span>
+              </button>
+              <button class="tool" data-tool="sysdm">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/></svg>
+                <span>Propriedades do Sistema</span>
+              </button>
+              <button class="tool" data-tool="ncpa">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M2 9a14 14 0 0 1 20 0"/><circle cx="12" cy="19.5" r="1"/></svg>
+                <span>Conexões de Rede</span>
+              </button>
+              <button class="tool" data-tool="regedit">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5a2 2 0 0 0 2 2h1M16 3h1a2 2 0 0 1 2 2v5a2 2 0 0 0 2 2 2 2 0 0 0-2 2v5a2 2 0 0 1-2 2h-1"/></svg>
+                <span>Editor do Registro</span>
+              </button>
+              <button class="tool" data-tool="winver">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5.5l7.5-1v7H3zM12 4.3L21 3v8.5h-9zM3 12.5h7.5v7L3 18.5zM12 12.5h9V21l-9-1.3z"/></svg>
+                <span>Sobre o Windows</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="card opt-card span-all" id="opt-boot">
+            <div class="card-title">
+              <span>Ajustes de boot e sistema</span>
+              <span class="card-actions">
+                <span id="boot-warn" class="chip warn hidden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>Requer administrador</span>
+                <button id="boot-refresh" class="btn ghost xs icon-btn" title="Reler valores atuais">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M3 21v-5h5M21 3v5h-5"/></svg>
+                </button>
+                <button id="boot-apply-safe" class="btn primary xs">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
+                  <span>Aplicar ajustes seguros</span>
+                </button>
+              </span>
+            </div>
+            <p class="sub">Ajustes do gerenciador de boot (bcdedit). Cada ajuste mostra o valor atual e o nível de risco; os de baixo risco podem ser aplicados em lote.</p>
+            <div id="boot-list" class="tweak-list"></div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- ============ SYSTEM ============ -->
+      <section class="page" data-page="system" id="page-system">
+        <header class="page-head">
+          <div>
+            <h1>Sistema</h1>
+            <p class="sub">Informações completas de hardware, SO e sessão</p>
+          </div>
+          <div class="head-actions">
+            <button id="sys-refresh" class="btn ghost icon-btn" title="Atualizar (F5)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M3 21v-5h5M21 3v5h-5"/></svg>
+            </button>
+          </div>
+        </header>
+
+        <div id="sys-info" class="grid sys-grid">
+          <div class="card sys-card skeleton-card"><div class="skeleton w40"></div><div class="skeleton w80"></div><div class="skeleton w60"></div><div class="skeleton w70"></div></div>
+          <div class="card sys-card skeleton-card"><div class="skeleton w40"></div><div class="skeleton w80"></div><div class="skeleton w60"></div><div class="skeleton w70"></div></div>
+          <div class="card sys-card skeleton-card"><div class="skeleton w40"></div><div class="skeleton w80"></div><div class="skeleton w60"></div><div class="skeleton w70"></div></div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- ===================== OVERLAYS ===================== -->
+  <div id="toasts" aria-live="polite" aria-atomic="false"></div>
+
+  <div id="ctx-menu" class="ctx-menu hidden" role="menu"></div>
+
+  <div id="modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal">
+      <h3 id="modal-title">Confirmar</h3>
+      <div id="modal-body" class="modal-body"></div>
+      <div id="modal-actions" class="modal-actions"></div>
+    </div>
+  </div>
+
+  <script src="extras.js" defer></script>
+  <script src="advisor.js" defer></script>
+  <script src="advanced.js" defer></script>
+  <script src="dashtemps.js" defer></script>
+  <script src="app.js" defer></script>
+</body>
+</html>

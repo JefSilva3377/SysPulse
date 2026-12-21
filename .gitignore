@@ -19,3 +19,5 @@ desktop.ini
 # testes / cache
 .pytest_cache/
 *.log
+
+.claude/

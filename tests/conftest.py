@@ -32,7 +32,7 @@ DANGEROUS_API = [
     "kill_process", "kill_tree", "suspend_process", "resume_process", "set_priority",
     "open_location", "search_online", "restart_explorer", "flush_dns", "service_action",
     "service_set_start", "startup_toggle", "startup_remove", "free_memory", "clear_clipboard",
-    "run_tool", "relaunch_as_admin", "power_action", "power_cancel", "autostart_set", "boot_tweaks_apply_safe", "close_browsers",
+    "run_tool", "relaunch_as_admin", "power_action", "power_cancel", "autostart_set", "speed_start", "boot_tweaks_apply_safe", "close_browsers",
     "clear_print_queue", "boot_tweak_set",
 ]
 DANGEROUS_MODULE = ["trim_working_sets", "purge_standby_list", "empty_recycle_bin"]

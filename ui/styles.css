@@ -481,7 +481,7 @@ img, canvas { display: block; max-width: 100%; }
   fill: none; stroke: url(#grad); stroke-width: 10; stroke-linecap: round;
   stroke-dasharray: 326.7; stroke-dashoffset: 326.7;
   transform: rotate(-90deg); transform-origin: center;
-  transition: stroke-dashoffset .6s var(--ease), stroke .3s;
+  transition: stroke-dashoffset 1.2s cubic-bezier(.4,0,.2,1), stroke .6s;
 }
 .warm .gauge .val, .gauge.warm .val { stroke: var(--warn); }
 .hot .gauge .val, .gauge.hot .val { stroke: var(--danger); }

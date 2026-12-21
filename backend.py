@@ -2140,6 +2140,45 @@ class Api:
     def adv_timer_measure(self): return self._advcall("timer_measure")
     def adv_timer_autostart(self, on): return self._advcall("timer_autostart", on)
 
+    # ---- saúde dos SSDs/HDs (S.M.A.R.T.) --------------------------------------------
+    _dh = None
+
+    def disk_health(self, refresh=False):
+        try:
+            if self._dh is None:
+                from diskhealth import DiskHealth
+                self._dh = DiskHealth()
+            return self._dh.read(0 if refresh else 60)
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "msg": "Não foi possível ler a saúde dos discos: %s" % e, "disks": [], "admin": is_admin()}
+
+    # ---- teste de velocidade da internet -------------------------------------------
+    _speed = None
+
+    def _speedtest(self):
+        if self._speed is None:
+            from speedtest import SpeedTest
+            self._speed = SpeedTest()
+        return self._speed
+
+    def speed_start(self):
+        try:
+            return self._speedtest().start()
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "msg": "Teste indisponível: %s" % e}
+
+    def speed_status(self):
+        try:
+            return self._speedtest().status()
+        except Exception as e:  # noqa: BLE001
+            return {"running": False, "phase": "error", "error": str(e), "history": [], "samples": []}
+
+    def speed_cancel(self):
+        try:
+            return self._speedtest().cancel()
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "msg": str(e)}
+
     # ---- análise / sugestões ------------------------------------------------
     def advisor_status(self):
         if not self.advisor:

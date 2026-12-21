@@ -4,6 +4,27 @@ Monitor e otimizador de sistema para **Windows 10/11**, com interface moderna (t
 
 ---
 
+## Download rápido (sem instalar nada)
+
+1. Abra a página **[Releases](../../releases/latest)** deste repositório e baixe **`SysPulse-win64.zip`**.
+2. Extraia o `.zip` numa pasta fixa (ex.: `C:\Ferramentas\SysPulse`). **Não** rode de dentro do `.zip`.
+3. Abra **`SysPulse.exe`** e aceite o pedido de administrador (UAC).
+4. Se o Windows mostrar *"O Windows protegeu o computador"*: **Mais informações › Executar assim mesmo** (o `.exe` não tem assinatura digital).
+
+Para ficar **igual ao PC original**:
+
+| O quê | Como |
+|---|---|
+| **Temperatura da CPU** (placas X99/Xeon) | Instale o driver **PawnIO** em [pawnio.eu](https://pawnio.eu/) e reinicie. Sem ele, só a temperatura da CPU fica indisponível. |
+| **WebView2 Runtime** | Já vem no Windows 11 e na maioria dos Windows 10. Se a janela abrir em branco, instale o *Evergreen Runtime* em [developer.microsoft.com/microsoft-edge/webview2](https://developer.microsoft.com/microsoft-edge/webview2/). |
+| **GPU NVIDIA** | Driver NVIDIA instalado (traz o `nvidia-smi`). |
+| **Ajustes do Avançado sempre ativos** | Aba **Avançado** › ligue os ajustes desejados › ligue **"Iniciar com o Windows e manter tudo ativo"**. O SysPulse passa a abrir sozinho (escondido perto do relógio) ao entrar no Windows, liga o **Timer 0,5 ms** e reaplica os ajustes que o Windows desfizer. |
+| **Atalho na Área de Trabalho** | Clique com o botão direito em `SysPulse.exe` › *Enviar para* › *Área de trabalho*. |
+
+> O **X** da janela não fecha o app: ele continua rodando perto do relógio (necessário para manter o Timer 0,5 ms). Para fechar de vez: botão direito no ícone da bandeja › **Sair**.
+
+---
+
 ## O que o SysPulse faz
 
 ### Visão geral (dashboard)
@@ -49,6 +70,18 @@ Gráficos dedicados (90 pontos de histórico) de CPU, RAM, GPU, disco e rede.
 - Todas as conexões TCP/UDP com processo dono, endereço local/remoto e estado (ESTABLISHED, LISTEN, TIME_WAIT...).
 - Interfaces com IP, velocidade de link, estado e tráfego acumulado.
 - Limpar cache DNS (`ipconfig /flushdns`).
+
+### Velocidade da internet
+- Teste de **ping**, **oscilação (jitter)**, **download** e **upload** no servidor de teste mais próximo (Cloudflare).
+- Várias conexões simultâneas e descarte dos primeiros 1,5 s de cada etapa (como os medidores profissionais); ponteiro e gráfico ao vivo; histórico dos últimos testes.
+
+### Saúde dos discos
+- Estado de cada SSD/HD (**Saudável / Atenção / Crítico**), **vida útil restante**, **temperatura**, **horas ligado**, **total gravado** e a tabela completa de atributos **S.M.A.R.T.** (exige administrador).
+- Alerta para setores realocados, pendentes ou irrecuperáveis e para atributos abaixo do limite do fabricante.
+
+### Bandeja e início com o Windows
+- O **X** esconde a janela; o SysPulse fica perto do relógio. Clique no ícone para abrir; botão direito › **Sair** para fechar.
+- **Iniciar com o Windows e manter tudo ativo** (aba Avançado): tarefa agendada no logon, como administrador e sem UAC; reaplica os ajustes ligados e o Timer 0,5 ms.
 
 ### Serviços
 Lista de todos os serviços do Windows (status, tipo de inicialização, PID, descrição) com **iniciar / parar / reiniciar** e alteração do tipo de inicialização (automático / manual / desabilitado).
@@ -128,12 +161,13 @@ Ficha completa: hostname, usuário, versão/build do Windows, CPU (núcleos fís
 ## Requisitos
 
 - **Windows 10 (1809+) ou Windows 11**, 64 bits.
-- **Python 3.10 ou superior** ([python.org](https://www.python.org/downloads/)) — marque **"Add python.exe to PATH"** na instalação.
+- (Só para rodar pelo código-fonte) **Python 3.10 ou superior** (testado com 3.11) ([python.org](https://www.python.org/downloads/)) — marque **"Add python.exe to PATH"** na instalação.
 - **WebView2 Runtime** (Microsoft Edge WebView2). Já vem no Windows 11 e na maioria dos Windows 10 atualizados; se faltar, veja *Solução de problemas*.
 - Pacotes Python (instalados por `instalar_dependencias.bat`):
   - `psutil` — coleta de processos, CPU, memória, disco, rede e serviços
   - `pywebview` — janela nativa com o front-end HTML/CSS/JS
-  - `pywin32` — privilégios, serviços e APIs do Windows
+  - `pywin32` — privilégios, serviços, bandeja e APIs do Windows
+  - `pythonnet` — sensores de temperatura pelo LibreHardwareMonitor
 - GPU: leitura de GPU usa `nvidia-smi` (instalado junto com o driver NVIDIA). Sem placa NVIDIA, o painel de GPU fica oculto.
 
 ## Instalação
@@ -231,10 +265,16 @@ SysPulse/
 ├── bench.py                            # benchmarks e teste de estresse
 ├── gpu_fallback.py                     # GPU via contadores PDH (sem nvidia-smi)
 ├── advisor.py                          # aba Análise: verificações somente leitura, nota e sugestões
-├── advanced.py                         # aba Avançado: ajustes com backup/reversão, diagnóstico, MSI, timer
+├── advanced.py                         # aba Avançado: ajustes, diagnóstico, MSI, timer, manter ajustes ativos
+├── speedtest.py                        # aba Velocidade: ping, jitter, download e upload
+├── diskhealth.py                       # aba Discos: S.M.A.R.T. e saúde dos SSDs/HDs
+├── tray.py                             # ícone na bandeja (X esconde a janela)
+├── settings_store.py                   # preferências em %APPDATA%\SysPulse\settings.json
 ├── ui/                                 # front-end (index.html, styles.css, app.js, extras.js/css)
 │   ├── advisor.js / advisor.css        # aba Análise
-│   └── advanced.js / advanced.css      # aba Avançado
+│   ├── advanced.js / advanced.css      # aba Avançado
+│   ├── speedtest.js / diskhealth.js    # abas Velocidade e Discos
+│   └── dashtemps.js                    # temperaturas nos cartões da Visão geral
 ├── vendor/LibreHardwareMonitor/        # LibreHardwareMonitorLib + dependências (temperatura da CPU, usa PawnIO)
 ├── tests/                              # testes (pytest)
 ├── SysPulse.spec / build_exe.bat       # gerar o .exe (PyInstaller)

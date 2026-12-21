@@ -38,7 +38,7 @@ binaries += collect_dynamic_libs("clr_loader")   # loader do .NET Framework (pyt
 # ---- imports ocultos --------------------------------------------------------
 hiddenimports = [
     # módulos do próprio SysPulse (importados por nome em backend.py)
-    "backend", "tweaks", "fastproc", "gpu_fallback", "sensors", "bench", "procmeta", "advisor", "advanced", "settings_store", "tray",
+    "backend", "tweaks", "fastproc", "gpu_fallback", "sensors", "bench", "procmeta", "advisor", "advanced", "settings_store", "tray", "speedtest", "diskhealth",
     "multiprocessing", "multiprocessing.spawn", "win32com", "win32com.client",
     # pywebview: backend Windows (WinForms + WebView2/EdgeChromium)
     "webview.platforms.winforms",

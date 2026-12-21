@@ -17,6 +17,9 @@ CREATE_NO_WINDOW = 0x08000000
 _PS = r"""
 $ErrorActionPreference = 'SilentlyContinue'
 $out = @()
+$trim = $null
+$q = (fsutil behavior query DisableDeleteNotify) -join ' '
+if ($q -match 'NTFS DisableDeleteNotify\s*=\s*(\d)') { $trim = ($matches[1] -eq '0') }
 $dd = @{}
 Get-CimInstance Win32_DiskDrive | ForEach-Object { $dd[[string]$_.Index] = $_ }
 $smart = @{}
@@ -41,6 +44,8 @@ Get-PhysicalDisk | ForEach-Object {
     wear = $r.Wear; temp = $r.Temperature; temp_max = $r.TemperatureMax; hours = $r.PowerOnHours
     read_err = $r.ReadErrorsTotal; write_err = $r.WriteErrorsTotal; starts = $r.StartStopCycleCount
     smart = $smart[$pnp]; thresholds = $thr[$pnp]; predict = $pred[$pnp]; letters = ($letters -join ',')
+    spindle = $_.SpindleSpeed; trim = $trim; iface = if ($d) { [string]$d.InterfaceType } else { '' }
+    partstyle = [string](Get-Disk -Number $_.DeviceId).PartitionStyle
   }
 }
 $out | ConvertTo-Json -Depth 3 -Compress
@@ -148,6 +153,39 @@ def _summarize(d):
     if not reasons:
         reasons.append("Nenhum problema encontrado.")
     letters = [x for x in (d.get("letters") or "").split(",") if x]
+    cycles = attrs[12]["raw"] & 0xFFFFFFFF if 12 in attrs else _num(d.get("starts"))
+    read_gb = None
+    if 242 in attrs:
+        raw = attrs[242]["raw"]
+        read_gb = float(raw) if ("KINGSTON" in (d.get("name") or "").upper() or raw < 50_000_000) else raw * 512 / 1e9
+    unsafe = attrs[174]["raw"] if 174 in attrs else (attrs[192]["raw"] if 192 in attrs else None)
+    spindle = _num(d.get("spindle"))
+    if ssd:
+        rotation = "SSD (sem rotação)"
+    elif spindle and 0 < spindle < 50000:
+        rotation = "%d RPM" % spindle
+    else:
+        rotation = "—"
+    feats = []
+    if attrs or d.get("smart"):
+        feats.append("S.M.A.R.T.")
+    if ssd and d.get("trim") is True:
+        feats.append("TRIM")
+    if (d.get("bus") or "").upper() == "NVME":
+        feats.append("NVMe")
+    if d.get("partstyle"):
+        feats.append(str(d.get("partstyle")))
+    # "nota" de saúde em % (como os leitores S.M.A.R.T.): vida útil, rebaixada por setores ruins
+    score = life if life is not None else (100.0 if status == "ok" else None)
+    if score is not None:
+        if bad:
+            score = min(score, 70.0 if status == "warn" else score)
+        if status == "critical":
+            score = min(score, 20.0)
+    for a in attrs.values():
+        a["hex"] = "%012X" % a["raw"]
+        a["state"] = ("bad" if (a.get("threshold") and a["value"] <= a["threshold"]) else
+                      "warn" if (a["id"] in BAD and a["raw"] > 0) else "ok")
     return {
         "id": d.get("id"), "name": (d.get("name") or "Disco").strip(), "serial": d.get("serial") or "",
         "firmware": d.get("firmware") or "", "media": "SSD" if ssd else ("HDD" if media == "HDD" else (media or "?")),
@@ -156,7 +194,10 @@ def _summarize(d):
         "temp_c": None if temp is None else round(temp), "temp_max_c": _num(d.get("temp_max")),
         "hours": None if hours is None else int(hours), "written_gb": None if written_gb is None else round(written_gb),
         "read_errors": _num(d.get("read_err")), "write_errors": _num(d.get("write_err")),
-        "has_smart": bool(attrs),
+        "has_smart": bool(attrs), "power_cycles": None if cycles is None else int(cycles),
+        "read_gb": None if read_gb is None else round(read_gb), "unsafe_shutdowns": unsafe,
+        "rotation": rotation, "features": feats, "interface": (d.get("bus") or d.get("iface") or ""),
+        "health_pct": None if score is None else round(score),
         "attrs": [attrs[k] for k in sorted(attrs)],
     }
 

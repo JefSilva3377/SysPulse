@@ -36,11 +36,11 @@
   });
   const MOCK = { ok: true, admin: true, disks: [
     { id: '0', name: 'KINGSTON SA400S37480G', media: 'SSD', bus: 'SATA', size: 480e9, letters: ['C'], status: 'ok', reasons: ['Nenhum problema encontrado.'],
-      life_pct: 92, temp_c: 33, hours: 14820, written_gb: 21400, has_smart: true, firmware: 'SBFK71F1',
-      attrs: [{ id: 5, name: 'Setores realocados', value: 100, worst: 100, raw: 0, threshold: 0 }, { id: 9, name: 'Horas ligado', value: 100, worst: 100, raw: 14820 },
+      life_pct: 92, health_pct: 92, temp_c: 33, hours: 14820, written_gb: 21400, read_gb: 25300, power_cycles: 1804, unsafe_shutdowns: 61, rotation: 'SSD (sem rotação)', features: ['S.M.A.R.T.', 'TRIM', 'GPT'], interface: 'SATA', serial: '50026B7XXXXXXXXX', has_smart: true, firmware: 'SBFK71F1',
+      attrs: [{ id: 5, name: 'Setores realocados', value: 100, worst: 100, raw: 0, threshold: 0, state: 'ok' }, { id: 9, name: 'Horas ligado', value: 100, worst: 100, raw: 14820 },
         { id: 194, name: 'Temperatura', value: 33, worst: 50, raw: 33 }, { id: 231, name: 'Vida útil restante', value: 92, worst: 92, raw: 92, threshold: 0 }, { id: 241, name: 'Total gravado', value: 100, worst: 100, raw: 21400 }] },
     { id: '1', name: 'KINGSTON SA400S37960G', media: 'SSD', bus: 'SATA', size: 960e9, letters: ['D'], status: 'warn', reasons: ['Setores realocados: 4'],
-      life_pct: 78, temp_c: 30, hours: 9100, written_gb: 48200, has_smart: true, attrs: [] }] };
+      life_pct: 78, health_pct: 70, temp_c: 30, hours: 9100, written_gb: 48200, rotation: 'SSD (sem rotação)', features: ['TRIM'], interface: 'SATA', has_smart: true, attrs: [] }] };
   async function call(m, ...a) {
     await ready;
     if (isMock || !(window.pywebview && window.pywebview.api) || typeof window.pywebview.api[m] !== 'function') return MOCK;
@@ -49,37 +49,52 @@
 
   /* ---- estilos ---------------------------------------------------------------- */
   const CSS = `
-  #page-disks .dk-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(460px, 1fr)); gap: 16px; }
-  #page-disks .dk-card { padding: 18px 20px; position: relative; overflow: hidden; }
-  #page-disks .dk-card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--c); }
-  #page-disks .dk-top { display: flex; gap: 18px; align-items: center; }
-  #page-disks .dk-ring { width: 104px; height: 104px; flex: none; position: relative; }
-  #page-disks .dk-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
-  #page-disks .dk-ring .t { fill: none; stroke: rgba(255,255,255,.07); stroke-width: 9; }
-  #page-disks .dk-ring .v { fill: none; stroke: var(--c); stroke-width: 9; stroke-linecap: round; transition: stroke-dasharray 1.2s cubic-bezier(.4,0,.2,1); filter: drop-shadow(0 0 6px var(--c)); }
-  #page-disks .dk-ring .n { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-  #page-disks .dk-ring .n b { font-size: 24px; font-weight: 800; color: var(--text); }
-  #page-disks .dk-ring .n span { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted-2); }
-  #page-disks .dk-name { font-size: 15px; font-weight: 700; color: var(--text); }
-  #page-disks .dk-sub { font-size: 12px; color: var(--muted); margin-top: 3px; }
-  #page-disks .dk-badge { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: color-mix(in srgb, var(--c) 16%, transparent); color: var(--c); }
-  #page-disks .dk-badge i { width: 7px; height: 7px; border-radius: 50%; background: var(--c); }
-  #page-disks .dk-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 16px; }
-  #page-disks .dk-k { padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.05); min-width: 0; }
-  #page-disks .dk-k span { display: block; font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted-2); font-weight: 700; }
-  #page-disks .dk-k b { display: block; margin-top: 4px; font-size: 14px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
-  #page-disks .dk-reasons { margin: 14px 0 0; padding: 0; list-style: none; font-size: 12.5px; color: var(--muted); }
+  #page-disks .dk-pills { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
+  #page-disks .dk-pill { display: flex; align-items: center; gap: 10px; padding: 9px 14px 9px 12px; border-radius: 12px; cursor: pointer;
+    background: var(--card); border: 1px solid rgba(255,255,255,.06); color: var(--text); font: inherit; text-align: left;
+    transition: border-color .25s, background .25s, transform .2s; }
+  #page-disks .dk-pill:hover { transform: translateY(-1px); border-color: rgba(255,255,255,.14); }
+  #page-disks .dk-pill.on { border-color: var(--c); background: color-mix(in srgb, var(--c) 10%, var(--card)); }
+  #page-disks .dk-pill i { width: 10px; height: 10px; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px var(--c); flex: none; }
+  #page-disks .dk-pill b { display: block; font-size: 13px; }
+  #page-disks .dk-pill span { display: block; font-size: 11.5px; color: var(--muted); margin-top: 1px; }
+  #page-disks .dk-title { font-size: 17px; font-weight: 800; color: var(--text); margin: 0 0 14px; letter-spacing: -.01em; }
+  #page-disks .dk-title small { font-size: 13px; font-weight: 600; color: var(--muted); margin-left: 8px; }
+  #page-disks .dk-main { display: grid; grid-template-columns: 220px 1fr; gap: 16px; }
+  @media (max-width: 1100px) { #page-disks .dk-main { grid-template-columns: 1fr; } }
+  #page-disks .dk-left { display: flex; flex-direction: column; gap: 12px; }
+  #page-disks .dk-box { border-radius: 14px; padding: 14px 16px; text-align: center; border: 1px solid color-mix(in srgb, var(--c) 45%, transparent);
+    background: linear-gradient(160deg, color-mix(in srgb, var(--c) 20%, transparent), color-mix(in srgb, var(--c) 6%, transparent)); }
+  #page-disks .dk-box .l { font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  #page-disks .dk-box .s { font-size: 26px; font-weight: 800; color: var(--c); margin-top: 6px; line-height: 1.1; }
+  #page-disks .dk-box .p { font-size: 15px; font-weight: 700; color: var(--text); margin-top: 2px; font-variant-numeric: tabular-nums; }
+  #page-disks .dk-box .t { font-size: 30px; font-weight: 800; color: var(--c); margin-top: 6px; font-variant-numeric: tabular-nums; }
+  #page-disks .dk-info { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 22px; padding: 6px 18px; }
+  #page-disks .dk-row { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid rgba(255,255,255,.05); font-size: 13px; min-width: 0; }
+  #page-disks .dk-row span { color: var(--muted); flex: none; }
+  #page-disks .dk-row b { color: var(--text); font-weight: 600; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  #page-disks .dk-row b.reveal { cursor: pointer; color: var(--accent); }
+  #page-disks .dk-reasons { margin: 14px 0 0; padding: 12px 16px; list-style: none; font-size: 12.5px; color: var(--muted); border-radius: 12px; background: rgba(255,255,255,.03); }
   #page-disks .dk-reasons li { padding: 3px 0 3px 16px; position: relative; }
   #page-disks .dk-reasons li::before { content: ""; position: absolute; left: 2px; top: 10px; width: 6px; height: 6px; border-radius: 50%; background: var(--c); }
-  #page-disks details { margin-top: 12px; }
-  #page-disks summary { cursor: pointer; font-size: 12px; color: var(--accent); user-select: none; }
-  #page-disks .dk-attrs { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12px; }
-  #page-disks .dk-attrs th { text-align: left; font-size: 10.5px; color: var(--muted-2); text-transform: uppercase; letter-spacing: .06em; padding: 5px 6px; }
-  #page-disks .dk-attrs td { padding: 5px 6px; border-top: 1px solid rgba(255,255,255,.05); color: var(--text); font-variant-numeric: tabular-nums; }
+  #page-disks .dk-tablecard { margin-top: 16px; padding: 4px 0 6px; overflow: hidden; }
+  #page-disks .dk-tablehead { display: flex; justify-content: space-between; align-items: center; padding: 12px 18px 6px; }
+  #page-disks .dk-tablehead b { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  #page-disks .dk-tablehead label { font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  #page-disks .dk-attrs { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  #page-disks .dk-attrs th { text-align: left; font-size: 10.5px; color: var(--muted-2); text-transform: uppercase; letter-spacing: .06em; padding: 8px 10px; font-weight: 700;
+    position: sticky; top: 0; background: var(--card); }
+  #page-disks .dk-attrs td { padding: 7px 10px; border-top: 1px solid rgba(255,255,255,.045); color: var(--text); font-variant-numeric: tabular-nums; }
+  #page-disks .dk-attrs td:first-child { padding-left: 18px; width: 16px; }
   #page-disks .dk-attrs td.m { color: var(--muted); }
-  #page-disks .dk-attrs tr.bad td { color: #fca5a5; }
+  #page-disks .dk-attrs td.mono { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; }
+  #page-disks .dk-attrs tr:hover td { background: rgba(255,255,255,.025); }
+  #page-disks .dk-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; background: #34d399; }
+  #page-disks .dk-dot.warn { background: #fbbf24; } #page-disks .dk-dot.bad { background: #f87171; }
   #page-disks .dk-note { font-size: 12px; color: var(--muted-2); margin: 14px 2px 0; line-height: 1.5; }
   #page-disks .dk-empty { padding: 30px; text-align: center; color: var(--muted); }
+  #page-disks .dk-detail { animation: dk-in .35s ease; }
+  @keyframes dk-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
   `;
 
   const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 15h.01M11 15h6"/><path d="M3 11h18"/></svg>';
@@ -93,7 +108,8 @@
         <div class="head-actions"><button class="btn" id="dk-refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg><span>Atualizar</span></button></div>
       </header>
       <div class="ao-banner hidden" id="dk-admin"><div class="ao-banner-txt"><b>Abra como administrador para ver todos os detalhes</b><p>Sem administrador o Windows só informa o estado geral; vida útil, horas ligado, temperatura e setores exigem elevação.</p></div></div>
-      <div class="dk-list" id="dk-list"><div class="dk-empty">Lendo os discos…</div></div>
+      <div class="dk-pills" id="dk-pills"></div>
+      <div id="dk-list"><div class="dk-empty">Lendo os discos…</div></div>
       <p class="dk-note">Vida útil = quanto o fabricante estima que ainda resta antes do desgaste da memória do SSD. Setores realocados, pendentes ou irrecuperáveis acima de 0 indicam começo de defeito: mantenha um backup dos seus arquivos.</p>`;
   }
 
@@ -129,36 +145,61 @@
     load(false);
   }
 
-  function card(d) {
-    const c = COLORS[d.status] || COLORS.ok;
-    const life = isNum(d.life_pct) ? d.life_pct : null;
-    const C = 2 * Math.PI * 44;
-    const dash = life == null ? 0 : (life / 100) * C;
-    const sub = [d.media, d.bus, fmtSize(d.size), d.letters && d.letters.length ? 'Unidade ' + d.letters.map((l) => l + ':').join(' ') : ''].filter(Boolean).join(' · ');
-    const attrs = (d.attrs || []).map((a) => {
-      const bad = ([5, 187, 196, 197, 198].includes(a.id) && a.raw > 0) || (a.threshold && a.value <= a.threshold);
-      return `<tr class="${bad ? 'bad' : ''}"><td class="m">${a.id}</td><td>${esc(a.name)}</td><td>${a.value}</td><td class="m">${a.worst}</td><td class="m">${a.threshold == null ? '—' : a.threshold}</td><td>${nf(0).format(a.raw)}</td></tr>`;
+  const TEMP_C = (t, ssd) => !isNum(t) ? '#8a97ad' : t >= (ssd ? 70 : 55) ? '#f87171' : t >= (ssd ? 55 : 45) ? '#fbbf24' : '#34d399';
+  let sel = null, showHex = true, disks = [], serialShown = false;
+
+  function pills() {
+    $('#dk-pills').innerHTML = disks.map((d) => {
+      const c = COLORS[d.status] || COLORS.ok;
+      const t = isNum(d.temp_c) ? d.temp_c + ' °C' : '— °C';
+      const l = d.letters && d.letters.length ? d.letters.map((x) => x + ':').join(' ') : 'Disco ' + d.id;
+      return `<button class="dk-pill${String(d.id) === String(sel) ? ' on' : ''}" style="--c:${c}" data-id="${esc(d.id)}"><i></i><div><b>${LABEL[d.status] || 'Saudável'} · ${t}</b><span>${esc(l)} ${esc(fmtSize(d.size))}</span></div></button>`;
     }).join('');
-    return `
-      <section class="card dk-card" style="--c:${c}">
-        <div class="dk-top">
-          <div class="dk-ring"><svg viewBox="0 0 104 104"><circle class="t" cx="52" cy="52" r="44"/><circle class="v" cx="52" cy="52" r="44" style="stroke-dasharray:0 ${C.toFixed(1)}" data-dash="${dash.toFixed(1)} ${C.toFixed(1)}"/></svg>
-            <div class="n"><b>${life == null ? '—' : life + '%'}</b><span>vida útil</span></div></div>
-          <div style="min-width:0">
-            <div class="dk-name">${esc(d.name)}</div>
-            <div class="dk-sub">${esc(sub)}</div>
-            <div class="dk-badge"><i></i>${LABEL[d.status] || 'Saudável'}</div>
+    $$('#dk-pills .dk-pill').forEach((b) => b.addEventListener('click', () => { sel = b.dataset.id; serialShown = false; pills(); detail(); }));
+  }
+
+  function row(k, v, cls) { return `<div class="dk-row"><span>${k}</span><b${cls ? ` class="${cls}"` : ''} title="${esc(v)}">${esc(v)}</b></div>`; }
+
+  function detail() {
+    const d = disks.find((x) => String(x.id) === String(sel)) || disks[0];
+    if (!d) return;
+    const c = COLORS[d.status] || COLORS.ok;
+    const ssd = d.media === 'SSD';
+    const hp = isNum(d.health_pct) ? d.health_pct : null;
+    const serial = d.serial ? (serialShown ? d.serial : 'clique para mostrar') : '—';
+    const attrs = (d.attrs || []).map((a) => `<tr><td><span class="dk-dot ${a.state || 'ok'}"></span></td><td class="m">${showHex ? a.id.toString(16).toUpperCase().padStart(2, '0') : a.id}</td><td>${esc(a.name)}</td><td>${a.value}</td><td class="m">${a.worst}</td><td class="m">${a.threshold == null ? '—' : a.threshold}</td><td class="mono">${showHex ? (a.hex || a.raw.toString(16).toUpperCase()) : nf(0).format(a.raw)}</td></tr>`).join('');
+    $('#dk-list').innerHTML = `
+      <div class="dk-detail">
+        <h2 class="dk-title">${esc(d.name)}<small>${esc(fmtSize(d.size))}</small></h2>
+        <div class="dk-main">
+          <div class="dk-left">
+            <div class="dk-box" style="--c:${c}"><div class="l">Estado de saúde</div><div class="s">${LABEL[d.status] || 'Saudável'}</div><div class="p">${hp == null ? '' : hp + ' %'}</div></div>
+            <div class="dk-box" style="--c:${TEMP_C(d.temp_c, ssd)}"><div class="l">Temperatura</div><div class="t">${isNum(d.temp_c) ? d.temp_c + ' °C' : '—'}</div></div>
           </div>
+          <section class="card dk-info">
+            ${row('Firmware', d.firmware || '—')}
+            ${row('Número de série', serial, d.serial ? 'reveal' : '')}
+            ${row('Interface', d.interface || d.bus || '—')}
+            ${row('Rotação', d.rotation || '—')}
+            ${row('Unidades', d.letters && d.letters.length ? d.letters.map((x) => x + ':').join(' ') : '—')}
+            ${row('Recursos', d.features && d.features.length ? d.features.join(', ') : '—')}
+            ${row('Vida útil restante', isNum(d.life_pct) ? d.life_pct + ' %' : '—')}
+            ${row('Ligado (vezes)', isNum(d.power_cycles) ? nf(0).format(d.power_cycles) + ' vezes' : '—')}
+            ${row('Horas ligado', fmtHours(d.hours))}
+            ${row('Desligamentos inesperados', isNum(d.unsafe_shutdowns) ? nf(0).format(d.unsafe_shutdowns) : '—')}
+            ${row('Total lido', fmtTB(d.read_gb))}
+            ${row('Total gravado', fmtTB(d.written_gb))}
+          </section>
         </div>
-        <div class="dk-grid">
-          <div class="dk-k"><span>Temperatura</span><b>${isNum(d.temp_c) ? d.temp_c + ' °C' : '—'}</b></div>
-          <div class="dk-k"><span>Horas ligado</span><b title="${fmtHours(d.hours)}">${fmtHours(d.hours)}</b></div>
-          <div class="dk-k"><span>Total gravado</span><b>${fmtTB(d.written_gb)}</b></div>
-          <div class="dk-k"><span>Firmware</span><b>${esc(d.firmware || '—')}</b></div>
-        </div>
-        <ul class="dk-reasons">${(d.reasons || []).map((r) => `<li>${esc(r)}</li>`).join('')}</ul>
-        ${attrs ? `<details><summary>Ver atributos S.M.A.R.T. (${d.attrs.length})</summary><table class="dk-attrs"><thead><tr><th>ID</th><th>Atributo</th><th>Atual</th><th>Pior</th><th>Limite</th><th>Bruto</th></tr></thead><tbody>${attrs}</tbody></table></details>` : ''}
-      </section>`;
+        <ul class="dk-reasons" style="--c:${c}">${(d.reasons || []).map((r) => `<li>${esc(r)}</li>`).join('')}</ul>
+        ${attrs ? `<section class="card dk-tablecard"><div class="dk-tablehead"><b>Atributos S.M.A.R.T. (${d.attrs.length})</b><label><input type="checkbox" id="dk-hex" ${showHex ? 'checked' : ''}> Valores em hexadecimal</label></div>
+          <table class="dk-attrs"><thead><tr><th></th><th>ID</th><th>Atributo</th><th>Atual</th><th>Pior</th><th>Limite</th><th>Valor bruto</th></tr></thead><tbody>${attrs}</tbody></table></section>`
+        : '<p class="dk-note">Os atributos S.M.A.R.T. aparecem quando o SysPulse está aberto como administrador.</p>'}
+      </div>`;
+    const rv = $('#dk-list .dk-row b.reveal');
+    if (rv) rv.addEventListener('click', () => { serialShown = !serialShown; detail(); });
+    const hx = $('#dk-hex');
+    if (hx) hx.addEventListener('change', () => { showHex = hx.checked; detail(); });
   }
 
   let busy = false, lastKey = '';
@@ -176,9 +217,13 @@
     const key = JSON.stringify(r.disks);
     if (key === lastKey && list.children.length) return;
     lastKey = key;
-    list.innerHTML = r.disks.map(card).join('');
-    /* anel enche suavemente */
-    requestAnimationFrame(() => requestAnimationFrame(() => $$('.dk-ring .v', list).forEach((c) => { c.style.strokeDasharray = c.dataset.dash; })));
+    disks = r.disks;
+    if (!disks.some((d) => String(d.id) === String(sel))) {
+      const sys = disks.find((d) => (d.letters || []).includes('C'));
+      sel = (sys || disks[0]).id;
+    }
+    pills();
+    detail();
   }
 
   function boot() {

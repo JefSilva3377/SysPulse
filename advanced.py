@@ -2818,6 +2818,81 @@ class AdvancedTweaks:
     def reapply_status(self):
         return dict(getattr(self, "_reapply", None) or {"ok": True, "msg": "", "done": [], "failed": []})
 
+    # ---- perfil: leva as configurações para outro PC ---------------------------------
+    PROFILE_NAME = "perfil.json"
+
+    @staticmethod
+    def profile_dirs():
+        """Pasta do SysPulse.exe (ou do código) e, no .exe, a pasta interna do PyInstaller."""
+        dirs = []
+        if getattr(sys, "frozen", False):
+            dirs.append(os.path.dirname(os.path.abspath(sys.executable)))
+            mei = getattr(sys, "_MEIPASS", None)
+            if mei:
+                dirs.append(mei)
+        else:
+            dirs.append(os.path.dirname(os.path.abspath(__file__)))
+        return dirs
+
+    def profile_find(self):
+        for d in self.profile_dirs():
+            p = os.path.join(d, self.PROFILE_NAME)
+            if os.path.isfile(p):
+                return p
+        return None
+
+    def profile_build(self):
+        st = self._settings_load()
+        return {"app": "SysPulse", "version": 1, "created": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                "keep": [i for i in self.keep_ids() if i in self._by_id],
+                "keep_on_start": bool(st.get("keep_on_start")),
+                "timer_res_on_start": bool(st.get("timer_res_on_start"))}
+
+    def profile_export(self, path=None):
+        """Grava o perfil (ajustes ligados + timer + início com o Windows) em JSON."""
+        try:
+            data = self.profile_build()
+            path = path or os.path.join(self.profile_dirs()[0], self.PROFILE_NAME)
+            tmp = path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=1)
+            os.replace(tmp, path)
+            # este PC já está com o perfil: não reaplicar na próxima abertura
+            settings_store.update("profile_applied", data["created"], self.settings_path)
+            return {"ok": True, "path": path, "count": len(data["keep"]),
+                    "msg": "Perfil salvo com %d ajustes em %s" % (len(data["keep"]), path)}
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "msg": "Não foi possível salvar o perfil: %s" % e}
+
+    @staticmethod
+    def profile_read(path):
+        with open(path, "r", encoding="utf-8-sig") as f:
+            data = json.load(f)
+        if not isinstance(data, dict) or data.get("app") != "SysPulse" or not isinstance(data.get("keep"), list):
+            raise AdvError("Arquivo de perfil inválido.")
+        return data
+
+    def profile_load(self, data):
+        """Grava as preferências do perfil neste PC (não aplica ainda)."""
+        ids = sorted({str(i) for i in data.get("keep") or [] if str(i) in self._by_id})
+        settings_store.update_many({"adv_keep": ids, "keep_on_start": bool(data.get("keep_on_start")),
+                                    "timer_res_on_start": bool(data.get("timer_res_on_start") or data.get("keep_on_start")),
+                                    "profile_applied": data.get("created") or "1"}, self.settings_path)
+        return ids
+
+    def profile_pending(self):
+        """Perfil junto do .exe que ainda não foi aplicado neste PC → dados; senão None."""
+        p = self.profile_find()
+        if not p:
+            return None
+        try:
+            data = self.profile_read(p)
+        except Exception:  # noqa: BLE001
+            return None
+        if self._settings_load().get("profile_applied") == (data.get("created") or "1"):
+            return None
+        return data
+
     def startup(self):
         """Chamado no início do app: reaplica o timer e os ajustes marcados, se o usuário pediu.
         Nunca levanta exceção."""

@@ -23,6 +23,7 @@ ROOT = os.path.abspath(SPECPATH)
 # ---- dados -----------------------------------------------------------------
 datas = [
     (os.path.join(ROOT, "ui"), "ui"),                      # toda a pasta ui/
+    (os.path.join(ROOT, "perfil.json"), "."),              # perfil: aplicado sozinho num PC novo
 ]
 # LibreHardwareMonitorLib (opcional: temperatura da CPU), se estiver em vendor/
 if os.path.isdir(os.path.join(ROOT, "vendor")):

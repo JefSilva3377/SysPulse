@@ -581,6 +581,9 @@
         return later({ avg_ms: avg, p99_ms: avg + (timerHeld ? 0.2 + Math.random() * 0.2 : 0.6 + Math.random()), min_ms: avg * 0.9, max_ms: avg * 1.8, resolution_ms: timerHeld ? 0.5 : base }, 800);
       },
       adv_timer_autostart(on) { autostart = !!on; return later({ ok: true, autostart }); },
+      profile_status() { return later({ result: null, file: null }); },
+      profile_export() { return later({ ok: true, msg: 'Perfil salvo com 27 ajustes.' }); },
+      profile_import() { return later({ ok: true, msg: 'Perfil aplicado: 27 ajustes, timer 0,5 ms e início com o Windows.' }); },
       autostart_status() { return later({ task: keepOn, keep: keepOn, count: keepOn ? 25 : 0, admin: true, last: '' }); },
       autostart_set(on) { keepOn = !!on; return later({ ok: true, msg: on ? 'O SysPulse vai abrir minimizado ao entrar no Windows e reaplicar 25 ajustes e o timer de 0,5 ms.' : 'O SysPulse não abre mais com o Windows. Os ajustes continuam aplicados.' }); },
       relaunch_as_admin() { return later({ ok: false, msg: '(demonstração) Elevação indisponível no navegador.' }); },
@@ -657,6 +660,10 @@
         <div class="ao-keep-txt">
           <b>Iniciar com o Windows e manter tudo ativo</b>
           <p id="ao-keep-sub">Abre o SysPulse minimizado ao entrar no Windows, liga o timer de 0,5 ms e reaplica os ajustes ligados que o Windows desfizer.</p>
+        </div>
+        <div class="ao-keep-act">
+          <button class="btn" id="ao-prof-exp" title="Salva seus ajustes num perfil.json junto do SysPulse.exe: num PC novo ele é aplicado sozinho">${svgI(P.undo)}<span>Exportar perfil</span></button>
+          <button class="btn" id="ao-prof-imp" title="Abrir um perfil.json e aplicar neste PC">${svgI(P.shield)}<span>Importar perfil</span></button>
         </div>
         <label class="switch" title="Iniciar com o Windows e manter os ajustes"><input type="checkbox" id="ao-keep-toggle" aria-label="Iniciar com o Windows e manter os ajustes"><span></span></label>
       </section>
@@ -902,6 +909,25 @@
     keepBusy = false;
     if (r && r.msg) toast(r.ok ? 'ok' : 'danger', r.ok ? 'Início com o Windows' : 'Não foi possível', r.msg);
     await loadKeep();
+  }
+
+  async function profileCall(method, title) {
+    let r;
+    try { r = await call(method); } catch (e) { r = { ok: false, msg: errMsg(e) }; }
+    if (r && r.cancelled) return;
+    if (r && r.msg) toast(r.ok ? 'ok' : 'danger', r.ok ? title : 'Não foi possível', r.msg, 9000);
+    await loadKeep();
+    if (method === 'profile_import') loadCatalog(true);
+  }
+  /* PC novo: o backend aplica o perfil sozinho ~6 s após abrir; avisa quando terminar */
+  async function watchProfile() {
+    for (let i = 0; i < 20; i++) {
+      await new Promise((r) => setTimeout(r, 3000));
+      let st;
+      try { st = await call('profile_status'); } catch (e) { return; }
+      const r = st && st.result;
+      if (r) { toast(r.ok ? 'ok' : 'warn', 'Perfil do SysPulse', r.msg, 12000); loadKeep(); loadCatalog(true); return; }
+    }
   }
 
   async function loadCatalog(quiet) {
@@ -1676,7 +1702,10 @@
     $('#ao-revert-all', sec).addEventListener('click', revertAll);
     $('#ao-elevate', sec).addEventListener('click', elevate);
     $('#ao-keep-toggle', sec).addEventListener('change', (e) => setKeep(e.target.checked));
+    $('#ao-prof-exp', sec).addEventListener('click', () => profileCall('profile_export', 'Perfil exportado'));
+    $('#ao-prof-imp', sec).addEventListener('click', () => profileCall('profile_import', 'Perfil importado'));
     loadKeep();
+    watchProfile();
     $('#ao-apply-rec', sec).addEventListener('click', applyRecommended);
     $('#ao-reload', sec).addEventListener('click', () => loadCatalog(!!C.cat));
     $('#ao-open-bench', sec).addEventListener('click', () => openPage('bench'));

@@ -11,14 +11,19 @@ Monitor e otimizador de sistema para **Windows 10/11**, com interface moderna (t
 3. Abra **`SysPulse.exe`** e aceite o pedido de administrador (UAC).
 4. Se o Windows mostrar *"O Windows protegeu o computador"*: **Mais informações › Executar assim mesmo** (o `.exe` não tem assinatura digital).
 
-Para ficar **igual ao PC original**:
+**Num PC novo, tudo já vem configurado.** Na primeira vez que o SysPulse abre (como administrador), ele sozinho:
+
+- instala o driver **PawnIO**, que lê a temperatura da CPU. O instalador oficial e assinado vem junto em `vendor\PawnIO\`;
+- aplica o **perfil** (`perfil.json`, junto do `SysPulse.exe`): os ajustes do Avançado, o **Timer 0,5 ms** e o **"Iniciar com o Windows e manter tudo ativo"**.
+
+Alguns ajustes (HAGS, nomes 8.3) só valem depois de **reiniciar o PC uma vez**.
 
 | O quê | Como |
 |---|---|
-| **Temperatura da CPU** (placas X99/Xeon) | Instale o driver **PawnIO** em [pawnio.eu](https://pawnio.eu/) e reinicie. Sem ele, só a temperatura da CPU fica indisponível. |
+| **Atualizar o perfil** | Aba **Avançado** › **Exportar perfil**: grava o `perfil.json` ao lado do `SysPulse.exe` (copie para o repositório para o próximo `.zip` levar). |
+| **Aplicar outro perfil** | Aba **Avançado** › **Importar perfil**. |
 | **WebView2 Runtime** | Já vem no Windows 11 e na maioria dos Windows 10. Se a janela abrir em branco, instale o *Evergreen Runtime* em [developer.microsoft.com/microsoft-edge/webview2](https://developer.microsoft.com/microsoft-edge/webview2/). |
 | **GPU NVIDIA** | Driver NVIDIA instalado (traz o `nvidia-smi`). |
-| **Ajustes do Avançado sempre ativos** | Aba **Avançado** › ligue os ajustes desejados › ligue **"Iniciar com o Windows e manter tudo ativo"**. O SysPulse passa a abrir sozinho (escondido perto do relógio) ao entrar no Windows, liga o **Timer 0,5 ms** e reaplica os ajustes que o Windows desfizer. |
 | **Atalho na Área de Trabalho** | Clique com o botão direito em `SysPulse.exe` › *Enviar para* › *Área de trabalho*. |
 
 > O **X** da janela não fecha o app: ele continua rodando perto do relógio (necessário para manter o Timer 0,5 ms). Para fechar de vez: botão direito no ícone da bandeja › **Sair**.
@@ -276,6 +281,8 @@ SysPulse/
 │   ├── speedtest.js / diskhealth.js    # abas Velocidade e Discos
 │   └── dashtemps.js                    # temperaturas nos cartões da Visão geral
 ├── vendor/LibreHardwareMonitor/        # LibreHardwareMonitorLib + dependências (temperatura da CPU, usa PawnIO)
+├── vendor/PawnIO/PawnIO_setup.exe      # instalador oficial do PawnIO 2.2 (redistribuível sem modificação)
+├── perfil.json                         # perfil aplicado sozinho num PC novo
 ├── tests/                              # testes (pytest)
 ├── SysPulse.spec / build_exe.bat       # gerar o .exe (PyInstaller)
 ├── requirements.txt

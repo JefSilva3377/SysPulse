@@ -808,6 +808,11 @@ class Api:
             try:
                 self._adv = AdvancedTweaks()
                 self._adv.startup()  # reaplica o timer 0,5 ms se "Ativar ao abrir" estiver salvo
+                if "pytest" not in sys.modules and not os.environ.get("SYSPULSE_NO_ADV_STARTUP"):
+                    # PC novo: aplica sozinho o perfil que veio junto do SysPulse.exe
+                    t = threading.Timer(6.0, self._profile_autoapply)
+                    t.daemon = True
+                    t.start()
                 if "pytest" not in sys.modules:
                     self._adv.warm(delay=8)  # leituras lentas (PowerShell) em segundo plano, só leitura
             except Exception:
@@ -2045,6 +2050,138 @@ class Api:
         if self._adv and isinstance(r, dict) and r.get("ok"):
             self._adv.keep_clear()
         return r
+
+    # ---- perfil (levar as configurações para outro PC) ------------------------------
+    _profile_result = None
+
+    def _profile_apply_data(self, data):
+        ids = self._adv.profile_load(data)
+        if data.get("keep_on_start") and is_admin():
+            r = self.autostart_set(True)          # tarefa de logon + manter ajustes + timer
+            if not r.get("ok"):
+                self._adv.keep_set(True)
+        if data.get("timer_res_on_start") or data.get("keep_on_start"):
+            try:
+                self._adv.timer_hold(True)
+            except Exception:
+                pass
+        rep = self._adv.reapply_kept()
+        done, failed = rep.get("done", []), rep.get("failed", [])
+        reboot = any(self._adv._by_id[i].reboot for i in ids if i in self._adv._by_id and getattr(self._adv._by_id[i], "reboot", False))
+        msg = "Perfil aplicado: %d ajustes" % len(ids)
+        if done:
+            msg += " (%d ligados agora)" % len(done)
+        if failed:
+            msg += "; %d não puderam ser aplicados neste PC" % len(failed)
+        msg += ", timer 0,5 ms e início com o Windows." if data.get("keep_on_start") else "."
+        if reboot and done:
+            msg += " Reinicie o PC para alguns ajustes valerem."
+        self._profile_result = {"ok": not failed, "msg": msg, "done": done, "failed": failed, "t": time.time()}
+        return self._profile_result
+
+    # ---- PawnIO (driver da temperatura da CPU) vem junto e é instalado sozinho -------
+    def pawnio_installed(self):
+        for root in (winreg.HKEY_LOCAL_MACHINE,):
+            try:
+                k = winreg.OpenKey(root, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO")
+                winreg.CloseKey(k)
+                return True
+            except OSError:
+                pass
+        return False
+
+    @staticmethod
+    def _pawnio_setup():
+        bases = []
+        if getattr(sys, "frozen", False):
+            bases += [getattr(sys, "_MEIPASS", ""), os.path.dirname(os.path.abspath(sys.executable))]
+        bases.append(os.path.dirname(os.path.abspath(__file__)))
+        for b in bases:
+            p = os.path.join(b, "vendor", "PawnIO", "PawnIO_setup.exe")
+            if b and os.path.isfile(p):
+                return p
+        return None
+
+    def pawnio_status(self):
+        return {"installed": self.pawnio_installed(), "bundled": bool(self._pawnio_setup()), "admin": is_admin()}
+
+    def pawnio_install(self):
+        """Instala o PawnIO que vem junto do SysPulse (instalador oficial, assinado, sem modificação)."""
+        if self.pawnio_installed():
+            return {"ok": True, "msg": "O PawnIO já está instalado."}
+        if not is_admin():
+            return {"ok": False, "msg": "Requer administrador para instalar o driver de temperatura."}
+        setup = self._pawnio_setup()
+        if not setup:
+            return {"ok": False, "msg": "O instalador do PawnIO não veio junto desta cópia do SysPulse."}
+        try:
+            r = subprocess.run([setup, "-install", "-silent"], capture_output=True, stdin=subprocess.DEVNULL,
+                               timeout=120, creationflags=CREATE_NO_WINDOW)
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "msg": "Falha ao instalar o PawnIO: %s" % e}
+        if not self.pawnio_installed():
+            return {"ok": False, "msg": "O PawnIO não foi instalado (código %s)." % r.returncode}
+        # recarrega os sensores para a temperatura da CPU aparecer sem reabrir o app
+        hub = getattr(self, "sensor_hub", None)
+        if hub is not None:
+            try:
+                hub.stop(timeout=2.0)
+                hub.start()
+            except Exception:
+                pass
+        return {"ok": True, "msg": "Driver PawnIO instalado: a temperatura da CPU já pode ser lida."}
+
+    def _profile_autoapply(self):
+        try:
+            if not is_admin():
+                return
+            # 1) driver da temperatura (PC novo)
+            if not self.pawnio_installed() and self._pawnio_setup():
+                r = self.pawnio_install()
+                self._pawnio_result = r
+            if not self._adv:
+                return
+            data = self._adv.profile_pending()
+            if data:
+                self._profile_apply_data(data)
+        except Exception as e:  # noqa: BLE001
+            self._profile_result = {"ok": False, "msg": "Perfil não aplicado: %s" % e, "t": time.time()}
+
+    _pawnio_result = None
+
+    def profile_status(self):
+        res = self._profile_result
+        pw = self._pawnio_result
+        if pw and res:
+            res = dict(res, msg=res["msg"] + (" " + pw["msg"] if pw.get("ok") else ""))
+        elif pw and not res:
+            res = pw
+        return {"result": res, "file": self._adv.profile_find() if self._adv else None}
+
+    def profile_export(self):
+        if not self._adv:
+            return {"ok": False, "msg": "Ajustes avançados indisponíveis."}
+        return self._adv.profile_export()
+
+    def profile_import(self):
+        """Escolhe um perfil.json e aplica neste PC."""
+        if not self._adv:
+            return {"ok": False, "msg": "Ajustes avançados indisponíveis."}
+        if not is_admin():
+            return {"ok": False, "msg": "Requer administrador para aplicar os ajustes."}
+        try:
+            import webview
+            res = self.window.create_file_dialog(webview.OPEN_DIALOG, allow_multiple=False,
+                                                 file_types=("Perfil do SysPulse (*.json)",))
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "msg": "Não foi possível abrir a janela de arquivos: %s" % e}
+        if not res:
+            return {"ok": False, "cancelled": True, "msg": "Nenhum arquivo escolhido."}
+        try:
+            data = self._adv.profile_read(res[0] if isinstance(res, (list, tuple)) else res)
+            return self._profile_apply_data(data)
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "msg": "Perfil não aplicado: %s" % e}
 
     # ---- iniciar com o Windows + manter os ajustes ligados ---------------------------
     _TASK = "SysPulse"
